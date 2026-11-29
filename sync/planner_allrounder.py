@@ -215,6 +215,30 @@ class AllrounderPlanner(pl.Planner):
         endu_allowed = hp is None or "endu" in hp
         win = [c.largest_window() for c in ctxs]
         MISSING = -6000
+        endu_cands: list = []
+        if hybrid and phase != "wettkampf" and endu_allowed and not params.get("skipHeavy") and want["Legs"] and not params.get("noEndu"):
+            e_dur = int((lib.get("legEndurance") or {}).get("durationMin") or 70)
+            endu_cands = [j for j in key_pool if not ctxs[j].no_legs and not ctxs[j].no_gym and level[j] >= 0.85 and gym_ok(j, e_dur, 0.85)]
+
+        def best_endu(i, L, V, T):
+            """Bester Tag fuer die Bein-Ausdauer zu gegebenen harten Tagen: Abstand zu den schweren Beinen, nicht vor VO2/Ergo, nicht neben dem Ergo-Tag."""
+            out = None
+            for j in endu_cands:
+                if j in (L, V, T, i) or abs(j - i) < 2:
+                    continue
+                v = win[j] / 100
+                if V is not None and j + 1 == V:
+                    v -= 2500
+                if T is not None and abs(j - T) == 1:
+                    v -= 2500
+                if L is not None and j + 1 == L:
+                    v -= 60                             # Bein-Ausdauer am Tag vor dem langen Lauf: gewollt (muede Beine), aber nur zweite Wahl
+                g_ = carry_gap("Legs", j)
+                if g_ is not None and g_ < 3:
+                    v -= 300
+                if out is None or v > out[0]:
+                    out = (v, j)
+            return out
 
         def base_score(key, i, start, extra=0):
             sc = win[i] + pref_bonus(key, i) - extra
@@ -308,12 +332,17 @@ class AllrounderPlanner(pl.Planner):
                             if i in (L, V, T):
                                 continue
                             v = base_sc - legs_penalty(i, L, V, T)
+                            e_pick = None
+                            if endu_cands:
+                                e_pick = best_endu(i, L, V, T)
+                                v += e_pick[0] if e_pick else -1500
                             if legs_best is None or v > legs_best[0]:
-                                legs_best = (v, i)
+                                legs_best = (v, i, e_pick[1] if e_pick else None)
                         sc += legs_best[0] if legs_best else MISSING
                     if best is None or sc > best[0]:
-                        best = (sc, L, V, T, legs_best[1] if legs_best else None)
+                        best = (sc, L, V, T, legs_best[1] if legs_best else None, legs_best[2] if legs_best else None)
         li, ii, ti, legs_day = (best[1], best[2], best[3], best[4]) if best else (None, None, None, None)
+        endu_pre = best[5] if best and len(best) > 5 else None
         if li is not None:
             roles[li].add("long_run")
         elif want_long:
@@ -465,6 +494,8 @@ class AllrounderPlanner(pl.Planner):
                     pen += c_easy if (a in easy or a in carried) and b in easy else 150
                     if run_len >= 3:
                         pen += c_len3
+                    if run_len >= 4 and hybrid:
+                        pen += 4000
                 else:
                     run_len = 1
             return pen
@@ -555,6 +586,8 @@ class AllrounderPlanner(pl.Planner):
             ecands = [i for i in pool if endu_ok(i)] if (not params.get("skipHeavy") and endu_allowed) else []
             strict = [i for i in ecands if (ii is None or i + 1 != ii) and (ti is None or abs(i - ti) != 1)]
             ecands = strict or ecands                     # lieber keine Nachbarschaft zu VO2/Ergo; nur wenn es gar nicht anders geht
+            if endu_pre is not None and endu_pre in ecands + [endu_pre]:
+                ecands = [endu_pre]                       # gemeinsam mit den harten Tagen und den schweren Beinen gewaehlt
             if ecands:
                 endu_day = max(ecands, key=escore)
                 roles[endu_day].add("legs_endu")
