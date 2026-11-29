@@ -936,3 +936,16 @@ class HybridMode(unittest.TestCase):
         base = plan({"settings": dict(raw["settings"], hardPlan={}, returnWeeks={})}, start=monday)[pl.iso(monday)]
         km = lambda wk: [float(re.match(r"(\d+(?:[.,]\d+)?)", u["detail"]).group(1).replace(",", ".")) for _, u in all_units(wk) if u["name"] == "Zone-2-Lauf"]
         self.assertTrue(km(w) and km(base) and max(km(w)) < max(km(base)))
+
+
+class MultipleSimulations(unittest.TestCase):
+    def test_each_sim_week_gets_its_own_lap_count(self):
+        raw = {"settings": {"bRace": {"date": "2027-06-25", "name": "Backyard", "km": 80, "lapKm": 6.7},
+                            "bSims": {"2027-03-27": 4, "2027-05-15": 8}}}
+        for monday, laps in ((date(2027, 3, 22), 4), (date(2027, 5, 10), 8)):
+            w = plan(raw, start=monday)[pl.iso(monday)]
+            sims = [u for _, u in all_units(w) if u["name"] == "Backyard-Simulation"]
+            self.assertEqual(len(sims), 1, monday)
+            self.assertIn(f"{laps} Runden", sims[0]["detail"])
+        other = plan(raw, start=date(2027, 4, 12))[pl.iso(date(2027, 4, 12))]
+        self.assertFalse([u for _, u in all_units(other) if u["name"] == "Backyard-Simulation"])

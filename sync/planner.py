@@ -85,6 +85,7 @@ DEFAULT_SETTINGS = {
     "coreStudioOffWeeks": [],   # Montage von Wochen ohne Core im Studio (Core zu Hause bleibt), z. B. ["2026-11-09"]
     "noRecoveryWeeks": [],      # Montage von Wochen, die trotz Wochenrhythmus KEINE Recovery-Woche sein sollen, z. B. ["2026-11-09"]
     "bSimDate": None,           # fester Tag der Backyard-Simulation (z. B. mit Freunden), z. B. "2026-11-20"; nur in dieser Woche, sonst keine Simulation
+    "bSims": {},                # mehrere Backyard-Simulationen: {"2027-03-27": 4, "2027-05-15": 8}
     "bSimLaps": 3,              # Runden der Backyard-Simulation an diesem Tag
     "plyoMinis": True,          # Sprungübungen (Pogo/Skippings) nach lockeren Läufen
     "backIncline": None,        # feste Steigung beim Rückwärtsgehen in % (sonst steigend 6 -> 12)
@@ -765,13 +766,17 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
             taper_factor, phase, b_week = 0.5, "erholung", -1
 
     b_sim_date = None
-    if st.get("bSimDate") and phase in ("aufbau", "recovery"):
+    sims = dict(st.get("bSims") or {})                  # {"2027-03-27": 4, ...}: mehrere Simulationstage mit eigener Rundenzahl
+    if st.get("bSimDate"):
+        sims.setdefault(st["bSimDate"], st.get("bSimLaps") or 3)
+    if sims and phase in ("aufbau", "recovery"):
         try:
-            if monday == monday_of(parse_date(st["bSimDate"])):
-                b_laps = max(1, int(st.get("bSimLaps") or 3))
-                b_sim_date = iso(parse_date(st["bSimDate"]))
+            hit = next(((d_, l_) for d_, l_ in sims.items() if monday == monday_of(parse_date(d_))), None)
+            if hit:
+                b_laps = max(1, int(hit[1] or 3))
+                b_sim_date = iso(parse_date(hit[0]))
             else:
-                b_laps = 0                      # nur der gewaehlte Tag hat die Simulation
+                b_laps = 0                      # nur die gewaehlten Tage haben die Simulation
         except Exception:
             pass
 
