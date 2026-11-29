@@ -447,6 +447,11 @@ class AllrounderPlanner(pl.Planner):
         km_min = max(run_floor, round(z2_km * 0.7 * 2) / 2)
         hard_runs = {d for d in (li, ii) if d is not None} | forced_runs
 
+        rdays = int(params.get("runDays") or 0)
+        c_easy, c_len3 = (1200, 3000)
+        if hybrid:                                              # mehr Lauftage (Backyard-Aufbau): Folgetage sind dann unvermeidlich
+            c_easy, c_len3 = (300, 700) if rdays >= 5 else ((700, 2000) if rdays == 4 else (1200, 3000))
+
         def run_penalty(combo):
             """Laufserien: nie drei Lauftage hintereinander; zwei lockere Laeufe hintereinander vermeiden (auch ueber den Wochenwechsel)."""
             easy = set(combo)
@@ -457,9 +462,9 @@ class AllrounderPlanner(pl.Planner):
             for a, b in zip(days, days[1:]):
                 if b - a == 1:
                     run_len += 1
-                    pen += 1200 if (a in easy or a in carried) and b in easy else 150
+                    pen += c_easy if (a in easy or a in carried) and b in easy else 150
                     if run_len >= 3:
-                        pen += 3000
+                        pen += c_len3
                 else:
                     run_len = 1
             return pen
@@ -494,6 +499,22 @@ class AllrounderPlanner(pl.Planner):
                 easy_days.append(i)
                 roles[i].add("easy_run")
         easy_km = {easy_days[k]: (z2_km if k == 0 else max(run_floor, round(z2_km * 0.7 * 2) / 2)) for k in range(len(easy_days))}
+        b2b_idx = None
+        b2b_km = float(params.get("b2bKm") or 0)
+        if b2b_km and li is not None:                         # zweiter langer Lauf direkt vor/nach dem langen Lauf (muede Beine)
+            for d2 in (li + 1, li - 1):
+                if 0 <= d2 < n and d2 in pool and not ctxs[d2].no_run and d2 not in (ii, ti, legs_day, li) and level[d2] >= 0.85:
+                    b2b_idx = d2
+                    break
+            if b2b_idx is not None:
+                if b2b_idx not in easy_days:
+                    if easy_days:
+                        gone = easy_days.pop()                 # die Lauftage der Woche bleiben gleich: der schwaechste lockere Lauf entfaellt
+                        roles[gone].discard("easy_run")
+                        easy_km.pop(gone, None)
+                    easy_days.append(b2b_idx)
+                    roles[b2b_idx].add("easy_run")
+                easy_km[b2b_idx] = b2b_km
         for ci in easy_days:
             try:
                 want_km = (st.get("runKmDay") or {}).get(pl.iso(dates[ci]))
@@ -776,7 +797,8 @@ class AllrounderPlanner(pl.Planner):
                 if start is not None:
                     commit(i, mk_unit("Zone-2-Lauf", "lauf", "pflicht",
                                       f"{fmt_km(km)} km · ganz locker, 130–140 bpm" + (" · auf dem Laufband im Studio direkt nach der Schicht" if on_treadmill else "")
-                                      + (" · Laufband: ca. " + f"{float(st.get('z2Kmh') or 9.0):.1f}".replace(".", ",") + " km/h bei 1 % Steigung (der Puls entscheidet, nicht das Tempo)" if indoor else "") + f"{tsuf(start)}", run_minutes(km),
+                                      + (" · Laufband: ca. " + f"{float(st.get('z2Kmh') or 9.0):.1f}".replace(".", ",") + " km/h bei 1 % Steigung (der Puls entscheidet, nicht das Tempo)" if indoor else "")
+                                      + (" · zweiter langer Lauf auf müden Beinen (langsam bleiben)" if i == b2b_idx else "") + f"{tsuf(start)}", run_minutes(km),
                                       matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(3, round(km * 0.7)))}),
                            start, dur)
 

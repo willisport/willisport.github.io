@@ -949,3 +949,38 @@ class MultipleSimulations(unittest.TestCase):
             self.assertIn(f"{laps} Runden", sims[0]["detail"])
         other = plan(raw, start=date(2027, 4, 12))[pl.iso(date(2027, 4, 12))]
         self.assertFalse([u for _, u in all_units(other) if u["name"] == "Backyard-Simulation"])
+
+
+class WeeklyBuildPlan(unittest.TestCase):
+    MON = date(2027, 3, 29)
+
+    def week(self, extra):
+        raw = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "hardPlan": {pl.iso(self.MON): ["long", "legs", "endu"]}},
+               "runOverrides": {pl.iso(self.MON): dict({"runDays": 5, "z2Km": 8, "longKm": 24, "b2bKm": 10, "reps": 0, "thrMin": 0, "deload": False}, **extra)}}
+        return plan(raw, start=self.MON)[pl.iso(self.MON)]
+
+    def test_weekly_values_long_run_and_back_to_back(self):
+        w = self.week({})
+        runs = [(wd, u) for wd, u in all_units(w) if u["name"] in ("Zone-2-Lauf", "Langer Lauf")]
+        longs = [u for _, u in runs if u["name"] == "Langer Lauf"]
+        self.assertEqual(len(longs), 1)
+        self.assertTrue(longs[0]["detail"].startswith("24 km"))
+        b2b = [u for _, u in runs if "zweiter langer Lauf" in u["detail"]]
+        self.assertEqual(len(b2b), 1)
+        self.assertTrue(b2b[0]["detail"].startswith("10 km"))
+        self.assertGreaterEqual(len(runs), 4)
+        found = [u["name"] for _, u in all_units(w)]
+        self.assertNotIn("VO2max-Intervalle", found)
+        self.assertNotIn("Ergo-Blöcke (Rudern/SkiErg)", found)
+
+    def test_vo2_and_ergo_can_be_switched_on(self):
+        w = self.week({"reps": 5, "thrMin": 15})
+        # hardPlan erlaubt nur long/legs/endu -> trotzdem keine VO2/Ergo
+        found = [u["name"] for _, u in all_units(w)]
+        self.assertNotIn("VO2max-Intervalle", found)
+        raw = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "hardPlan": {pl.iso(self.MON): ["long", "legs", "endu", "ergo", "vo2"]}},
+               "runOverrides": {pl.iso(self.MON): {"runDays": 4, "z2Km": 8, "longKm": 20, "reps": 5, "thrMin": 15}}}
+        w2 = plan(raw, start=self.MON)[pl.iso(self.MON)]
+        found2 = [u["name"] for _, u in all_units(w2)]
+        self.assertIn("VO2max-Intervalle", found2)
+        self.assertIn("Ergo-Blöcke (Rudern/SkiErg)", found2)

@@ -345,13 +345,22 @@ def normalize_inputs(raw: dict | None) -> dict:
         if not isinstance(ov, dict):
             continue
         clean = {}
-        for k in ("longKm", "z2Km"):
+        for k in ("longKm", "z2Km", "b2bKm"):
             try:
                 v = float(ov[k])
                 if 0 < v < 100:
                     clean[k] = v
             except Exception:
                 pass
+        for k in ("runDays", "reps", "thrMin", "bikeMin"):             # Wochenplan: Lauftage, VO2-Wiederholungen (0 = keine), Ergo/Schwelle-Minuten (0 = keine), Rad-Minuten
+            try:
+                v = int(ov[k])
+                if 0 <= v <= 240:
+                    clean[k] = v
+            except Exception:
+                pass
+        if "deload" in ov:
+            clean["deload"] = bool(ov["deload"])
         if clean:
             run_over[d[:10]] = clean
 
@@ -724,6 +733,9 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
     if rec_end and monday > rec_end:
         p -= sick_pause_weeks(inputs)
     recovery = is_recovery(p) and iso(monday) not in (st.get("noRecoveryWeeks") or [])
+    _man = inputs["runOverrides"].get(iso(monday)) or {}
+    if "deload" in _man:
+        recovery = bool(_man["deload"])                       # Wochenplan bestimmt selbst, welche Woche eine Entlastungswoche ist
     s = progression_step(p)
     race_for_step = monday_of(parse_date(st["raceDate"]))
     if monday > race_for_step:
@@ -849,11 +861,22 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
         thr_min = 8                      # Taper: Umfang runter, Intensitaet bleibt (ein kurzer Reiz, nicht in den letzten 3 Tagen)
     if b_week == 2:
         reps = 0
+    b2b_km = 0.0
+    if phase in ("aufbau", "recovery") and b_week == 0 and weeks_to_race >= 3:
+        if "runDays" in manual:
+            run_days = max(2, min(6, int(manual["runDays"])))
+        if "reps" in manual:
+            reps = int(manual["reps"])
+        if "thrMin" in manual:
+            thr_min = int(manual["thrMin"]) if int(manual["thrMin"]) >= 8 else 0
+        if "bikeMin" in manual:
+            bike_min = max(20, min(120, int(manual["bikeMin"])))
+        b2b_km = float(manual.get("b2bKm") or 0)
 
     return {
         "p": p, "step": s, "phase": phase, "recovery": phase == "recovery",
         "factor": round(factor, 3), "z2Km": z2_km, "longKm": long_km, "longRideMin": long_ride,
-        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days,
+        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km,
         "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2),
         "bWeek": b_week, "bLaps": b_laps, "bSimDate": b_sim_date, "bLapKm": float(b.get("lapKm") or 6) if b.get("date") else 0,
         "weeksToRace": weeks_to_race, "taper": phase in ("taper", "wettkampf"),
