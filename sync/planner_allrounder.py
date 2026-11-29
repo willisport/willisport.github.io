@@ -1078,6 +1078,8 @@ class AllrounderPlanner(pl.Planner):
                     gym_end = None                                   # Rückwärtsgehen/Stairmaster liegen heute schon vor dem Krafttraining
                 if gym_end is None and at_work(i) and ctxs[i].shift_end is not None:
                     gym_end = ctxs[i].shift_end + 15            # Arbeitsplatz = Studio: direkt nach der Fruehschicht auf Laufband/Stairmaster
+                if gym_end is not None and (ctxs[i].no_gym or ctxs[i].no_hard and ctxs[i].no_run):
+                    gym_end = None                                   # Sportpause/kein Studio an diesem Tag: auch keine Laufband- oder Stairmaster-Minis
                 if gym_end is not None and equip_work and ctxs[i].shift_end is None and "upper_emom" not in roles[i]:
                     gym_end = None                                   # Geraete (Laufband, Stairmaster) gibt es nur im Studio am Arbeitsplatz bzw. an EMOM-Tagen
                 if gym_end is not None and not near_race:
