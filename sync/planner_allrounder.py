@@ -278,7 +278,7 @@ class AllrounderPlanner(pl.Planner):
             if V is not None and (i - V) % 7 == 1:
                 pen += 500
             if T is not None and (i - T) % 7 == 1:
-                pen += 100
+                pen += 1200 if hybrid else 100              # Hybrid: nach dem Ergo-Tag keine schweren Beine direkt dahinter
             gap = carry_gap("Legs", i)
             if gap is not None and gap < 5:
                 pen += 300
@@ -504,6 +504,15 @@ class AllrounderPlanner(pl.Planner):
         if b2b_km and li is not None:                         # zweiter langer Lauf direkt vor/nach dem langen Lauf (muede Beine)
             for d2 in (li + 1, li - 1):
                 if 0 <= d2 < n and d2 in pool and not ctxs[d2].no_run and d2 not in (ii, ti, legs_day, li) and level[d2] >= 0.85:
+                    if ii is not None and abs(d2 - ii) == 1:
+                        continue                                   # nicht neben den Intervallen
+                    run_set = set(easy_days) | {li} | ({ii} if ii is not None else set()) | {d2}
+                    longest = cur = 0
+                    for k_ in range(-3, n + 3):
+                        cur = cur + 1 if k_ in run_set else 0
+                        longest = max(longest, cur)
+                    if longest >= 4:
+                        continue                                   # nie vier Lauftage hintereinander
                     b2b_idx = d2
                     break
             if b2b_idx is not None:
@@ -544,6 +553,8 @@ class AllrounderPlanner(pl.Planner):
                         - (12 if legs_day is not None and abs(i - legs_day) == 2 else 0)
                         - (10 if g_ is not None and g_ < 3 else 0))
             ecands = [i for i in pool if endu_ok(i)] if (not params.get("skipHeavy") and endu_allowed) else []
+            strict = [i for i in ecands if (ii is None or i + 1 != ii) and (ti is None or abs(i - ti) != 1)]
+            ecands = strict or ecands                     # lieber keine Nachbarschaft zu VO2/Ergo; nur wenn es gar nicht anders geht
             if ecands:
                 endu_day = max(ecands, key=escore)
                 roles[endu_day].add("legs_endu")
