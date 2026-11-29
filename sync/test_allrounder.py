@@ -922,7 +922,7 @@ class HybridMode(unittest.TestCase):
         self.assertNotIn("Core (zu Hause)", found)
         for _, u in all_units(w):
             if u["name"] == "Core":
-                self.assertEqual([e["name"] for e in u["exercises"]], ["Plank", "Seitlicher Plank", "Russian Twist", "Leg Raises"])
+                self.assertEqual([e["name"] for e in u["exercises"]], ["Plank", "Seitlicher Plank", "Russian Twist", "Leg Raises", "Bauchroller (kniend, Rücken gerade, nur so weit, wie du den Rücken stabil hältst)"])
 
     def test_return_plan_limits_hard_sessions_and_scales_runs(self):
         monday = date(2026, 12, 28)
