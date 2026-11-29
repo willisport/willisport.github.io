@@ -78,7 +78,8 @@ class AllrounderPlanner(pl.Planner):
         n = 7
         hybrid = bool(st.get("hybridFrom")) and pl.iso(monday) >= str(st["hybridFrom"])          # Hybrid-Wochenmuster ab hybridFrom
         alt_week = hybrid and (monday.isocalendar()[1] % 2 == 1)                                 # ungerade Kalenderwoche: Ergo-Bloecke + Bein-Ausdauer
-        indoor = hybrid and bool(st.get("indoor"))
+        indoor = hybrid and bool(st.get("indoor")) and not params.get("outdoor")
+        whole = (lambda x: float(int(x + 0.5))) if hybrid else (lambda x: x)           # Hybrid: nur ganze Kilometer, halbe werden aufgerundet
         dates = [c.date for c in ctxs]
         placed = {i: [] for i in range(n)}
         roles: list[set] = [set() for _ in range(n)]
@@ -455,6 +456,10 @@ class AllrounderPlanner(pl.Planner):
         run_floor = 3.0 if rwf < 1 else 4.0                      # Wiedereinstieg nach einer Pause: auch kuerzere lockere Laeufe
         if rwf < 1:
             z2_km = max(3.0, round(z2_km * rwf * 2) / 2)
+        easy_min = float(params.get("easyMin") or 0)
+        if easy_min:
+            run_floor = max(run_floor, easy_min)                  # Wochenplan: lockere Laeufe mindestens so lang
+            z2_km = max(z2_km, easy_min)
         easy_days: list[int] = []
 
         def easy_pen(i):
@@ -628,6 +633,7 @@ class AllrounderPlanner(pl.Planner):
             for d_ in upper_days:
                 roles[d_].add("upper_emom")
 
+        easy_km = {k_: whole(v_) for k_, v_ in easy_km.items()}
         ergo_light_days = set()
         if hybrid:
             for i in range(n):
@@ -738,7 +744,7 @@ class AllrounderPlanner(pl.Planner):
                                   matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(4, round(lap_km * 0.8)))}),
                        start, dur)
             elif "long_run" in r:
-                km = long_km if lvl >= 1 else max(6.0, round(long_km * lvl * 2) / 2)
+                km = whole(long_km) if lvl >= 1 else max(6.0, whole(round(long_km * lvl * 2) / 2))
                 dur = run_minutes(km) + 10
                 start = self.slot_long(ctx, dur)
                 commit(i, mk_unit("Langer Lauf", "lauf", "pflicht",
@@ -827,7 +833,7 @@ class AllrounderPlanner(pl.Planner):
                                   dur - 10, keySession=True, matchHint={"activityTypes": ["running"]},
                                   **({"title": "Hügeltraining (bergauf-Intervalle)"} if hill_n else {})), start, dur)
             if "easy_run" in r:
-                km = easy_km[i] if lvl >= 1 else max(4.0, round(easy_km[i] * lvl * 2) / 2)
+                km = easy_km[i] if lvl >= 1 else max(4.0, whole(round(easy_km[i] * lvl * 2) / 2))
                 try:
                     km = float((st.get("runKmDay") or {}).get(pl.iso(dates[i])) or km)        # ausdruecklich gewuenschte Laenge gilt auch im Wiedereinstieg
                 except Exception:
@@ -1181,6 +1187,8 @@ class AllrounderPlanner(pl.Planner):
             core_lib = lib.get("coreHybrid") or {}
             for i in range(n):
                 items = placed[i]
+                if params.get("outdoor"):                             # Woche ohne Laufband/Studio: Geraete-Minis streichen
+                    items[:] = [e_ for e_ in items if e_["unit"]["name"] not in ("Rückwärtsgehen am Berg", "Stairmaster (15 min)")]
                 for e_ in items:                                     # Core immer unter dem Namen "Core" mit den vier festen Uebungen
                     u_ = e_["unit"]
                     if u_["name"] in ("Core (Studio)", "Core (zu Hause)"):
