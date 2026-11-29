@@ -68,6 +68,7 @@ HYBRID_BENEFIT = {
     "Nach dem Lauf": "stabilisiert Knie und Achillessehne gegen Überlastung.",
     "Core": "stabiler Rumpf für saubere Technik beim Laufen und Heben.",
     "Sprungübungen": "federnde Beine – verbessert die Laufökonomie.",
+    "Plyometrie": "steifere, federnde Sehnen und mehr Schnellkraft – das senkt den Energieverbrauch pro Schritt (bessere Laufökonomie) und macht die Beine robuster. Kleine Dosis, dafür regelmäßig.",
 }
 
 
@@ -216,6 +217,11 @@ class AllrounderPlanner(pl.Planner):
                 want["Legs"] = 0
         endu_allowed = hp is None or "endu" in hp
         win = [c.largest_window() for c in ctxs]
+        week_has_work = any(c.shift_end is not None for c in ctxs if c.kind != "krank")
+        equip_work = hybrid and bool(st.get("equipWorkDays")) and week_has_work       # Geraete nur an Arbeitstagen (dort ist das Studio)
+
+        def work_ok(c):
+            return (not equip_work) or c.shift_end is not None
         MISSING = -6000
         endu_cands: list = []
         if hybrid and phase != "wettkampf" and endu_allowed and not params.get("skipHeavy") and want["Legs"] and not params.get("noEndu"):
@@ -267,7 +273,7 @@ class AllrounderPlanner(pl.Planner):
         vo2_opts = opts(want_vo2, "vo2", iv_dur, self.slot_run, lambda i: carry_hard_pen(i) + streak_pen(i),
                         lambda c: not c.no_run and not c.no_hard and (pl.iso(c.date) not in wished_run_days or pl.iso(c.date) in (st.get("vo2Track") or {})))
         thr_opts = opts(want_thr, "thr", threshold_total_min(thr) if thr else 0, self.slot_bike_pm, lambda i: carry_hard_pen(i),
-                        lambda c: not c.no_hard and pl.iso(c.date) not in wished_run_days and pl.iso(c.date) not in (st.get("noThrDays") or []))
+                        lambda c: not c.no_hard and work_ok(c) and pl.iso(c.date) not in wished_run_days and pl.iso(c.date) not in (st.get("noThrDays") or []))
         track_idx = [i for i in range(n) if pl.iso(dates[i]) in (st.get("vo2Track") or {})]
         for ti_ in track_idx:
             if ti_ in vo2_opts:
@@ -640,6 +646,18 @@ class AllrounderPlanner(pl.Planner):
                 if pl.iso(dates[i]) in (st.get("ergoForce") or []) and i in pool and i not in (li, ii, ti, legs_day, endu_day):
                     ergo_light_days.add(i)
                     roles[i].add("ergo_light")
+            if params.get("ergoLight") and ti is None and not ergo_light_days and phase != "wettkampf" and params.get("bWeek") != 1:
+                taken_ = {d for d in (li, ii, legs_day, endu_day) if d is not None}
+
+                def el_score(i):
+                    near_legs = any(abs(i - t_) == 1 for t_ in (legs_day, endu_day) if t_ is not None)
+                    return ctxs[i].largest_window() / 100 - (30 if i in easy_days else 0) - (12 if i in upper_days else 0) - (40 if near_legs else 0)
+                el_c = [i for i in pool if i not in taken_ and level[i] >= 0.85 and dates[i] >= today and work_ok(ctxs[i])
+                        and (i + 1) not in (li, ii) and (i - 1) != ii]
+                if el_c:
+                    el_day = max(el_c, key=el_score)
+                    ergo_light_days.add(el_day)
+                    roles[el_day].add("ergo_light")
 
         # ---------------------------------------------------------------- 7. Studio direkt nach der Schicht
         gym_start = {}
@@ -688,6 +706,25 @@ class AllrounderPlanner(pl.Planner):
                 extra = (gym_start[d] + block + c.travel) - c.return_
                 if extra > 0:
                     c.allocate(c.return_, extra)       # Heimweg verschiebt sich um die Studio-Zeit
+
+        # ---------------------------------------------------------------- Plyometrie: 2x pro Woche auf frischen Beinen (EMOM-/Arbeitstage ohne Beintag, ohne harte Einheit)
+        plyo_days: list[int] = []
+        if (hybrid and st.get("plyoFrom") and pl.iso(monday) >= str(st["plyoFrom"]) and phase != "wettkampf" and params.get("bWeek") != 1
+                and not params.get("skipHeavy") and not params.get("outdoor")):
+            banned_ = {d for d in (legs_day, endu_day, li, ii, ti) if d is not None}
+            pc = [d for d in range(n) if d in pool and d not in banned_ and not ctxs[d].no_hard and level[d] >= 0.85 and dates[d] >= today]
+            want_p = int(st.get("plyoPerWeek") or 2)
+            best_p = None
+            for k_ in range(min(want_p, len(pc)), 0, -1):
+                for combo in itertools.combinations(pc, k_):
+                    if any(b_ - a_ < 2 for a_, b_ in zip(combo, combo[1:])):
+                        continue
+                    v = sum((5 if d in upper_days or at_work(d) else 0) - (4 if d in easy_days else 0) + ctxs[d].largest_window() / 200 for d in combo) + sum(min(b_ - a_, 3) for a_, b_ in zip(combo, combo[1:]))
+                    if best_p is None or v > best_p[0]:
+                        best_p = (v, list(combo))
+                if best_p is not None:
+                    break
+            plyo_days = best_p[1] if best_p else []
 
         # ---------------------------------------------------------------- Einheiten je Tag
         core_home_day = None
@@ -900,6 +937,27 @@ class AllrounderPlanner(pl.Planner):
                     commit(i, mk_unit("Core (Studio)", "core", "bonus", f"{cg.get('detail') or '15 min'} · optional{' · im Studio direkt nach der Schicht' if at_work(i) else ''}{tsuf(core_after)}", cdur,
                                       exercises=exercises_for(lib, "coreGym"),
                                       matchHint={"activityTypes": ["strength_training", "cardio"]}), core_after, cdur)
+            if i in plyo_days:
+                wk_in = max(0, (monday - pl.parse_date(st["plyoFrom"])).days // 7)
+                gentle = bool(params.get("deload")) or light_week or params.get("bWeek") == 2
+                px = [{"name": "Seilspringen (kurzer Bodenkontakt, auf den Fußballen)", "sets": 3, "reps": "1 min", "rest": "30 s"}]
+                parts = ["Seilspringen 3×1 min"]
+                dur_p = 6
+                if wk_in >= 2 and not gentle:
+                    bx = 6 if wk_in < 6 else 8
+                    px.append({"name": "Boxjumps (Box knie- bis oberschenkelhoch, hochspringen, runtersteigen)", "sets": 3, "reps": str(bx), "rest": "60 s"})
+                    parts.append(f"Boxjumps 3×{bx}")
+                    dur_p = 9
+                if wk_in >= 8 and not gentle:
+                    px.append({"name": "Sprung-Ausfallschritte (Bein hinten auf der Bank, vorderes Bein springt) – nur wenn das Knie ruhig ist", "sets": 2, "reps": "6 pro Seite", "rest": "60 s"})
+                    parts.append("Sprung-Ausfallschritte 2×6 pro Seite")
+                    dur_p = 10
+                pstart = self.slot_run(ctx, dur_p, after=(last_end[i] + 10) if last_end[i] else None)
+                if pstart is not None:
+                    where = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else (" · im Studio (Box)" if wk_in >= 2 else ""))
+                    commit(i, mk_unit("Plyometrie", "kraft", "bonus",
+                                      f"{' + '.join(parts)} · am Anfang, solange die Beine frisch sind, kurzer Bodenkontakt, von der Box runtersteigen · optional{where}{tsuf(pstart)}", dur_p,
+                                      exercises=px, matchHint={"activityTypes": ["strength_training", "cardio", "other"]}), pstart, dur_p)
             if i in upper_days:
                 ukey = "upperEmom1"
                 ue = lib.get(ukey) or {}
@@ -1006,7 +1064,8 @@ class AllrounderPlanner(pl.Planner):
                                  f"2× {wall_s} s Wandsitzen + 2× {calf_reps} langsame Wadenheben – Knie und Achillessehne stabilisieren",
                                  5, ex, bike_end)
                 # 2) Sprungübungen: nur wenn harte Einheiten erlaubt sind, nicht in der Rennwoche, max. 2x
-                if (st.get("plyoMinis", True) and run_end is not None and not legs_today and not near_race and n_plyo < 2 and not ctxs[i].no_hard
+                plyo_on = bool(st.get("plyoFrom")) and pl.iso(monday) >= str(st["plyoFrom"])            # neue Plyometrie ersetzt die kleinen Pogo-Spruenge nach dem Lauf
+                if (st.get("plyoMinis", True) and not plyo_on and run_end is not None and not legs_today and not near_race and n_plyo < 2 and not ctxs[i].no_hard
                         and (level[i] >= 0.85) and "Zone-2-Lauf" in day_names):
                     ex = [{"name": "Pogo-Sprünge (kurzer Bodenkontakt)", "sets": 2, "reps": "15", "rest": "30 s"},
                           {"name": "Skippings", "sets": 2, "reps": "20 m", "rest": "30 s"}]
@@ -1019,6 +1078,8 @@ class AllrounderPlanner(pl.Planner):
                     gym_end = None                                   # Rückwärtsgehen/Stairmaster liegen heute schon vor dem Krafttraining
                 if gym_end is None and at_work(i) and ctxs[i].shift_end is not None:
                     gym_end = ctxs[i].shift_end + 15            # Arbeitsplatz = Studio: direkt nach der Fruehschicht auf Laufband/Stairmaster
+                if gym_end is not None and equip_work and ctxs[i].shift_end is None and "upper_emom" not in roles[i]:
+                    gym_end = None                                   # Geraete (Laufband, Stairmaster) gibt es nur im Studio am Arbeitsplatz bzw. an EMOM-Tagen
                 if gym_end is not None and not near_race:
                     if n_back < 2 and (n_stairs >= 2 or n_back <= n_stairs):
                         ex = [{"name": f"Rückwärtsgehen, Laufband {incline} % Steigung, {back_speed} km/h", "sets": 1, "reps": "10 min", "rest": "-"}]
@@ -1170,6 +1231,8 @@ class AllrounderPlanner(pl.Planner):
                     reason = "Zweiter Beintag der Woche, mindestens drei Tage Abstand zu den schweren Beinen und nie direkt vor Intervallen oder dem langen Lauf."
                 elif name == "Oberkörper-EMOM":
                     reason = "3× pro Woche, nie an zwei Tagen hintereinander – kurz genug, um auch an Beintagen zu passen."
+                elif name == "Plyometrie":
+                    reason = "2× pro Woche, nie an Beintagen oder vor harten Einheiten gelegt: frische Beine, wenig Sprünge, langsam aufgebaut (erst Seil, später Box)."
                 elif name == "Schulter/Arme":
                     reason = "1× pro Woche, schwerer: wenige Wiederholungen mit Gewicht, an einem Tag ohne harte Ausdauer."
                 elif name.startswith("Wettkampf") or name == "Lockeres Auslaufen" or name.startswith("Regeneration"):

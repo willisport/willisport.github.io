@@ -5,7 +5,7 @@
    Kraft: Übungsbibliothek (unabhängig vom Wochentag) + Extra-Einheiten einfügen
    --------------------------------------------------------------------------- */
 
-const LIB_ORDER = ["upperEmom1", "heavyLegsHybrid", "legEndurance", "armsHybrid", "coreHybrid", "ergoBlocks", "mobilityLegs"];
+const LIB_ORDER = ["upperEmom1", "plyoHybrid", "heavyLegsHybrid", "legEndurance", "armsHybrid", "coreHybrid", "ergoBlocks", "mobilityLegs"];
 /* Momentan nicht gebraucht: alte Pläne bleiben erhalten, stehen aber in einem eingeklappten Ordner */
 const LIB_ARCHIVE = ["push", "pull", "heavyLegs", "core", "coreGym", "legStabi", "legSupersets", "legAccessory", "emom1", "emom2", "armShoulders"];
 

@@ -88,6 +88,9 @@ DEFAULT_SETTINGS = {
     "bSims": {},                # mehrere Backyard-Simulationen: {"2027-03-27": 4, "2027-05-15": 8}
     "bSimLaps": 3,              # Runden der Backyard-Simulation an diesem Tag
     "plyoMinis": True,          # Sprungübungen (Pogo/Skippings) nach lockeren Läufen
+    "plyoFrom": None,           # ab diesem Montag: Plyometrie (Seil, Boxjumps, Sprung-Ausfallschritte) auf EMOM-/Arbeitstagen, stufenweise aufgebaut
+    "plyoPerWeek": 2,
+    "equipWorkDays": False,     # Geraete (Ergo, Stairmaster, Laufband rueckwaerts) nur an Arbeitstagen (Studio = Arbeitsplatz) bzw. EMOM-Tagen
     "backIncline": None,        # feste Steigung beim Rückwärtsgehen in % (sonst steigend 6 -> 12)
     "backSpeed": None,          # feste Geschwindigkeit beim Rückwärtsgehen in km/h als Text, z. B. "4"
     "noLegsWeeks": [],          # Montage von Wochen ohne schweres Beintraining (z. B. weil Kurse die Beine schon belasten), z. B. ["2026-11-02"]
@@ -122,9 +125,9 @@ DEFAULT_LIBRARY = {
                                 {"name": "Adduktoren Außenseite", "sets": 2, "reps": "6–8", "rest": "3–4 min"},
                                 {"name": "Wadenheben", "sets": 2, "reps": "6–8", "rest": "3–4 min"},
                                 {"name": "Beinbeuger", "sets": 2, "reps": "6–8", "rest": "3–4 min"}]},
-    "heavyLegsHybrid": {"name": "Schweres Beintraining", "durationMin": 70,
+    "heavyLegsHybrid": {"name": "Schweres Beintraining", "durationMin": 65,
                         "detail": "Kniebeuge, Kreuzheben/RDL, Hip Thrust, Adduktoren, schwere Waden · 4–6 Wiederholungen, lange Pausen, nicht bis zum Versagen",
-                        "exercises": [{"name": "Kniebeuge (Stange auf dem Nacken)", "sets": 4, "reps": "4–6", "rest": "3 min"},
+                        "exercises": [{"name": "Kniebeuge (Stange auf dem Nacken)", "sets": 3, "reps": "4–6", "rest": "3 min"},
                                       {"name": "Kreuzheben oder Rumänisches Kreuzheben", "sets": 3, "reps": "5–6", "rest": "3 min"},
                                       {"name": "Hip Thrust", "sets": 3, "reps": "6–8", "rest": "2 min"},
                                       {"name": "Adduktoren Innenseite", "sets": 3, "reps": "8–10", "rest": "90 s"},
@@ -159,10 +162,10 @@ DEFAULT_LIBRARY = {
                                  {"name": "Seitheben (seitliche Schulter)", "sets": 3, "reps": "12", "rest": "60 s"},
                                  {"name": "Schulterdrücken (obere Schulter)", "sets": 3, "reps": "8–10", "rest": "2 min"},
                                  {"name": "Hintere Schulter (Reverse Butterfly)", "sets": 3, "reps": "12", "rest": "60 s"}]},
-    "coreHybrid": {"name": "Core", "durationMin": 12,
-                   "detail": "12 min Rumpf: Plank, seitlicher Plank, Russian Twist, Leg Raises, Bauchroller · optional",
-                   "exercises": [{"name": "Plank", "sets": 3, "reps": "45 s", "rest": "30 s"},
-                                 {"name": "Seitlicher Plank", "sets": 2, "reps": "30 s pro Seite", "rest": "30 s"},
+    "coreHybrid": {"name": "Core", "durationMin": 14,
+                   "detail": "14 min Rumpf: Plank, seitlicher Plank, Russian Twist, Leg Raises, Bauchroller · optional",
+                   "exercises": [{"name": "Plank", "sets": 3, "reps": "60 s", "rest": "30 s"},
+                                 {"name": "Seitlicher Plank", "sets": 2, "reps": "60 s pro Seite", "rest": "30 s"},
                                  {"name": "Russian Twist", "sets": 3, "reps": "20", "rest": "30 s"},
                                  {"name": "Leg Raises", "sets": 3, "reps": "12", "rest": "30 s"},
                                  {"name": "Bauchroller (kniend, Rücken gerade, nur so weit, wie du den Rücken stabil hältst)", "sets": 3, "reps": "6–8", "rest": "45 s"}]},
@@ -175,10 +178,15 @@ DEFAULT_LIBRARY = {
                                    {"name": "Adduktoren (Frosch oder Schmetterling)", "sets": 2, "reps": "60 s", "rest": "-"},
                                    {"name": "Waden (Ferse am Boden, Knie gestreckt und gebeugt)", "sets": 2, "reps": "45 s pro Seite", "rest": "-"},
                                    {"name": "90/90 Hüftrotation", "sets": 1, "reps": "8 pro Seite", "rest": "-"}]},
-    "upperEmom1": {"name": "EMOM", "durationMin": 12,
-                   "detail": "10–15 min EMOM: jede Minute 10 Klimmzüge + 15 Liegestütze · erstmal mit Körpergewicht (Klimmzüge notfalls mit Gummiband), später mit Zusatzgewicht",
-                   "exercises": [{"name": "Klimmzüge (Körpergewicht, notfalls Gummiband)", "sets": 12, "reps": "10 pro Minute", "rest": "Rest der Minute"},
-                                 {"name": "Liegestütze (Körpergewicht, später Zusatzgewicht)", "sets": 12, "reps": "15 pro Minute", "rest": "Rest der Minute"}]},
+    "plyoHybrid": {"name": "Plyometrie", "durationMin": 10,
+                   "detail": "Sprünge für federnde, steife Sehnen: Seilspringen, Boxjumps, Sprung-Ausfallschritte · wird über die Wochen aufgebaut (erst nur Seil, dann Box, dann Ausfallschritte) · frisch vor dem Hauptteil, kurzer Bodenkontakt, von der Box immer RUNTERSTEIGEN",
+                   "exercises": [{"name": "Seilspringen (kurzer Bodenkontakt, auf den Fußballen)", "sets": 3, "reps": "1 min", "rest": "30 s"},
+                                 {"name": "Boxjumps (Box knie- bis oberschenkelhoch, hochspringen, runtersteigen)", "sets": 3, "reps": "8", "rest": "60 s"},
+                                 {"name": "Sprung-Ausfallschritte (Bein hinten auf der Bank, vorderes Bein springt) – nur wenn das Knie ruhig ist", "sets": 2, "reps": "6 pro Seite", "rest": "60 s"}]},
+    "upperEmom1": {"name": "EMOM", "durationMin": 10,
+                   "detail": "10 min EMOM: jede Minute 10 Klimmzüge + 15 Liegestütze · erstmal mit Körpergewicht (Klimmzüge notfalls mit Gummiband), später mit Zusatzgewicht",
+                   "exercises": [{"name": "Klimmzüge (Körpergewicht, notfalls Gummiband)", "sets": 10, "reps": "10 pro Minute", "rest": "Rest der Minute"},
+                                 {"name": "Liegestütze (Körpergewicht, später Zusatzgewicht)", "sets": 10, "reps": "15 pro Minute", "rest": "Rest der Minute"}]},
     "legAccessory": {"name": "Beine ergänzend", "durationMin": 25,
                      "detail": "Rumänisches Kreuzheben, Beinpresse, Beinbeuger, Hip Thrust · knieschonend, 3 Sätze, kontrolliert absenken",
                      "exercises": [{"name": "Rumänisches Kreuzheben (Kurzhanteln)", "sets": 3, "reps": "10", "rest": "90 s"},
@@ -366,6 +374,8 @@ def normalize_inputs(raw: dict | None) -> dict:
             clean["hill"] = bool(ov["hill"])                      # Hügeltraining statt VO2max-Intervalle
         if "outdoor" in ov:
             clean["outdoor"] = bool(ov["outdoor"])                # Woche ohne Laufband/Studio-Geräte (draußen laufen, kein Stairmaster/Rückwärtsgehen)
+        if "ergoLight" in ov:
+            clean["ergoLight"] = bool(ov["ergoLight"])            # ruhige Woche: eine lockere Ergo-Einheit an einem Arbeitstag
         try:
             if 0 < float(ov.get("easyMin")) <= 20:
                 clean["easyMin"] = float(ov["easyMin"])          # Mindestlänge der lockeren Läufe in dieser Woche
@@ -885,11 +895,12 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
     hill = bool(manual.get("hill")) and reps >= 3
     easy_min = float(manual.get("easyMin") or 0)
     outdoor = bool(manual.get("outdoor"))
+    ergo_light = bool(manual.get("ergoLight"))
 
     return {
         "p": p, "step": s, "phase": phase, "recovery": phase == "recovery",
         "factor": round(factor, 3), "z2Km": z2_km, "longKm": long_km, "longRideMin": long_ride,
-        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km, "hill": hill, "easyMin": easy_min, "outdoor": outdoor,
+        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km, "hill": hill, "easyMin": easy_min, "outdoor": outdoor, "ergoLight": ergo_light,
         "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2),
         "bWeek": b_week, "bLaps": b_laps, "bSimDate": b_sim_date, "bLapKm": float(b.get("lapKm") or 6) if b.get("date") else 0,
         "weeksToRace": weeks_to_race, "taper": phase in ("taper", "wettkampf"),
@@ -1676,7 +1687,7 @@ def compact_week(week: dict) -> dict:
             for k in ("keySession", "planLabel", "why", "title"):
                 if u.get(k):
                     cu[k] = u[k]
-            if u.get("title") and u.get("exercises"):
+            if (u.get("title") or u.get("name") == "Plyometrie") and u.get("exercises"):
                 cu["exercises"] = u["exercises"]          # zusammengefasste Lauf-Einheit: Laufen + Wandsitzen/Waden + Rueckwaertsgehen
             units.append(cu)
         days[wd] = {"focus": d["focus"], "units": units, **({"fallbackNote": d["fallbackNote"]} if d.get("fallbackNote") else {})}

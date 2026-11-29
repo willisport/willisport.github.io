@@ -997,3 +997,69 @@ class HillTraining(unittest.TestCase):
         self.assertTrue(hills[0]["title"].startswith("Hügeltraining"))
         self.assertIn("bergauf", hills[0]["detail"])
         self.assertTrue(hills[0]["why"].startswith("Bringt: stärkt Beine"))
+
+
+class PlyoAndEquipment(unittest.TestCase):
+    """Plyometrie ab plyoFrom (2x, stufenweise), Ergo/Geraete nur an Arbeitstagen, leichte Ergo-Einheit in ruhigen Wochen."""
+    WORK = (0, 2, 4)
+
+    def raw(self, monday, hard=None, ro=None, **settings):
+        st = {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "equipWorkDays": True, "plyoFrom": "2027-01-04"}
+        st.update(settings)
+        if hard is not None:
+            st["hardPlan"] = {pl.iso(monday): hard}
+        shifts = {pl.iso(monday + timedelta(days=k)): [{"start": "07:00", "end": "13:00"}] for k in self.WORK}
+        return {"settings": st, "shifts": shifts, "runOverrides": {pl.iso(monday): ro} if ro else {}}
+
+    def week(self, monday, **kw):
+        return plan(self.raw(monday, **kw), start=monday)[pl.iso(monday)]
+
+    def plyos(self, w):
+        return [(wd, u) for wd, u in all_units(w) if u["name"] == "Plyometrie"]
+
+    def test_ergo_only_on_work_days(self):
+        monday = date(2027, 1, 11)
+        w = self.week(monday, hard=["long", "legs", "endu", "ergo"], ro={"runDays": 4, "z2Km": 6, "longKm": 12, "reps": 0, "thrMin": 15})
+        days = day_of(w, "Ergo-Blöcke (Rudern/SkiErg)")
+        self.assertEqual(len(days), 1)
+        self.assertIn(WD.index(days[0]), self.WORK)
+
+    def test_equipment_minis_only_on_work_or_emom_days(self):
+        for monday in (date(2027, 1, 18), date(2027, 2, 8), date(2027, 3, 8)):
+            w = self.week(monday)
+            for wd, u in all_units(w):
+                if u["name"] in ("Rückwärtsgehen am Berg", "Stairmaster (15 min)"):
+                    self.assertTrue(WD.index(wd) in self.WORK or "Oberkörper-EMOM" in names(w, wd), (monday, wd, u["name"]))
+
+    def test_plyo_starts_with_rope_only_twice_a_week(self):
+        w = self.week(date(2027, 1, 4))
+        p = self.plyos(w)
+        self.assertTrue(1 <= len(p) <= 2)
+        for wd, u in p:
+            self.assertEqual([e["name"].split(" ")[0] for e in u["exercises"]], ["Seilspringen"])
+            self.assertFalse({"Schweres Beintraining", "Bein-Ausdauer-Tag", "Langer Lauf", "VO2max-Intervalle"} & set(names(w, wd)))
+        days = [WD.index(wd) for wd, _ in p]
+        for a, b in zip(days, days[1:]):
+            self.assertGreaterEqual(b - a, 2)
+
+    def test_plyo_progression_and_nothing_before_start(self):
+        self.assertFalse(self.plyos(self.week(date(2026, 12, 28))))
+        p = self.plyos(self.week(date(2027, 1, 18)))
+        self.assertTrue(p)
+        self.assertTrue(any(e["name"].startswith("Boxjumps") for _, u in p for e in u["exercises"]))
+        self.assertFalse(any(e["name"].startswith("Sprung-Ausfall") for _, u in p for e in u["exercises"]))
+        p3 = self.plyos(self.week(date(2027, 3, 8)))
+        self.assertTrue(any(e["name"].startswith("Sprung-Ausfall") for _, u in p3 for e in u["exercises"]))
+        self.assertTrue(all(u["why"].startswith("Bringt:") for _, u in p3))
+
+    def test_plyo_stays_gentle_in_deload_weeks(self):
+        w = self.week(date(2027, 3, 8), ro={"runDays": 4, "z2Km": 5, "longKm": 12, "reps": 0, "thrMin": 0, "deload": True})
+        for _, u in self.plyos(w):
+            self.assertEqual(len(u["exercises"]), 1)
+
+    def test_light_ergo_in_quiet_week_on_a_work_day(self):
+        w = self.week(date(2027, 1, 25), hard=["long", "legs", "endu"],
+                      ro={"runDays": 4, "z2Km": 5, "longKm": 10, "reps": 0, "thrMin": 0, "deload": True, "ergoLight": True})
+        days = day_of(w, "Ergo-Blöcke (leicht)")
+        self.assertEqual(len(days), 1)
+        self.assertIn(WD.index(days[0]), self.WORK)
