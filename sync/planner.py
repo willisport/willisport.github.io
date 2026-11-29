@@ -361,6 +361,8 @@ def normalize_inputs(raw: dict | None) -> dict:
                 pass
         if "deload" in ov:
             clean["deload"] = bool(ov["deload"])
+        if "hill" in ov:
+            clean["hill"] = bool(ov["hill"])                      # Hügeltraining statt VO2max-Intervalle
         if clean:
             run_over[d[:10]] = clean
 
@@ -872,11 +874,12 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
         if "bikeMin" in manual:
             bike_min = max(20, min(120, int(manual["bikeMin"])))
         b2b_km = float(manual.get("b2bKm") or 0)
+    hill = bool(manual.get("hill")) and reps >= 3
 
     return {
         "p": p, "step": s, "phase": phase, "recovery": phase == "recovery",
         "factor": round(factor, 3), "z2Km": z2_km, "longKm": long_km, "longRideMin": long_ride,
-        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km,
+        "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km, "hill": hill,
         "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2),
         "bWeek": b_week, "bLaps": b_laps, "bSimDate": b_sim_date, "bLapKm": float(b.get("lapKm") or 6) if b.get("date") else 0,
         "weeksToRace": weeks_to_race, "taper": phase in ("taper", "wettkampf"),

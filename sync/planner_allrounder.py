@@ -53,6 +53,7 @@ HYBRID_BENEFIT = {
     "Langer Lauf": "baut Ausdauer und Marathon-Basis auf und trainiert Sehnen, Fettstoffwechsel und den Kopf.",
     "Backyard-Simulation": "testet Tempo, Essen und Technik unter Rennbedingungen.",
     "VO2max-Intervalle": "hebt deine Obergrenze (VO2max): mehr Sauerstoff pro Herzschlag, schnelleres Tempo bei gleichem Puls.",
+    "Hügeltraining": "stärkt Beine, Hüfte und Laufökonomie am Berg, hebt wie Intervalle deine Fitness und ist direkt nützlich für die Hügel im Tharandter Wald – mit weniger Verletzungsrisiko als schnelle Intervalle.",
     "Schwellentraining Rad": "verschiebt deine Schwelle nach oben – du kannst länger schnell bleiben, ohne zu übersäuern, und das ohne Aufprall für die Gelenke.",
     "Ergo-Blöcke": "hebt die Schwelle und trainiert Rücken, Arme und Rumpf mit – hohe Ausdauer ohne Aufprall für die Knie.",
     "Schweres Beintraining": "mehr Maximalkraft in Beinen und Gesäß – bessere Laufökonomie, stabilere Sehnen und Knie, Schutz vor Verletzungen.",
@@ -802,8 +803,14 @@ class AllrounderPlanner(pl.Planner):
                 if track_reps:
                     rp, vm = int(track_reps), 2                  # 400 m ~ 1,5-2 min + 400 m Traben ~ 2,5 min
                     dur = 25 + rp * 5
+                hill_n = max(5, rp) if params.get("hill") else 0
+                if hill_n:
+                    dur = 45 + hill_n * 4                         # 3 km hin (ca. 20 min), Wiederholungen, 3 km zurueck (ca. 20 min)
                 start = self.slot_run(ctx, dur, after=(last_end[i] + 10) if last_end[i] else None)
-                if track_reps:
+                if hill_n:
+                    text = (f"3 km locker zum Hügel (Puls 130–140) · {hill_n}× bergauf, je 60–90 s zügig und kontrolliert (Puls 160–172, nicht sprinten) · "
+                            f"runter locker traben oder gehen · danach 3 km locker zurück{tsuf(start)}, nicht nüchtern")
+                elif track_reps:
                     p5 = self.tg.get("pace5kSec")
                     fast = f" (schneller als dein 5-km-Tempo von {pl.fmt_pace(p5)} min/km, also schneller als {pl.fmt_pace(p5 * 0.4)} pro Runde)" if p5 else ""
                     text = (f"{rp}×400 m ALL OUT auf der Tartanbahn{fast} – jede Runde so schnell, wie du alle {rp} halten kannst · "
@@ -817,7 +824,8 @@ class AllrounderPlanner(pl.Planner):
                     text = (f"{rp}×{vm} min ALL OUT" + (f" · {vo2_pace_text(self.tg, vm)}" if vo2_pace_text(self.tg, vm) else " (deutlich schneller als dein Schwellentempo)")
                             + f" · je {vo2_rest_min(vm)} min locker traben · davor einlaufen (mind. 10 min, bis du am Platz bist), danach auslaufen{tsuf(start)}, nicht nüchtern")
                 commit(i, mk_unit("VO2max-Intervalle", "lauf", "pflicht", text,
-                                  dur - 10, keySession=True, matchHint={"activityTypes": ["running"]}), start, dur)
+                                  dur - 10, keySession=True, matchHint={"activityTypes": ["running"]},
+                                  **({"title": "Hügeltraining (bergauf-Intervalle)"} if hill_n else {})), start, dur)
             if "easy_run" in r:
                 km = easy_km[i] if lvl >= 1 else max(4.0, round(easy_km[i] * lvl * 2) / 2)
                 try:
@@ -1163,7 +1171,7 @@ class AllrounderPlanner(pl.Planner):
                 t = time_reason(i, name, entry.get("start"), u.get("detail", ""))
                 body = (reason + (" " if reason and t else "") + t).strip()
                 if hybrid:
-                    ben = HYBRID_BENEFIT.get(name) or next((v for k, v in HYBRID_BENEFIT.items() if name.startswith(k)), "")
+                    ben = HYBRID_BENEFIT.get("Hügeltraining" if u.get("title", "").startswith("Hügel") else name) or next((v for k, v in HYBRID_BENEFIT.items() if name.startswith(k)), "")
                     if ben:
                         body = ("Bringt: " + ben + (" " + body if body else "")).strip()
                 u["why"] = body

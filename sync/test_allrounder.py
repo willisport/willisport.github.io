@@ -984,3 +984,16 @@ class WeeklyBuildPlan(unittest.TestCase):
         found2 = [u["name"] for _, u in all_units(w2)]
         self.assertIn("VO2max-Intervalle", found2)
         self.assertIn("Ergo-Blöcke (Rudern/SkiErg)", found2)
+
+
+class HillTraining(unittest.TestCase):
+    def test_hill_week_replaces_vo2_text_and_gets_title(self):
+        monday = date(2027, 3, 1)
+        raw = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "hardPlan": {pl.iso(monday): ["long", "legs", "endu", "vo2"]}},
+               "runOverrides": {pl.iso(monday): {"runDays": 4, "z2Km": 7, "longKm": 20, "reps": 6, "thrMin": 0, "hill": True}}}
+        w = plan(raw, start=monday)[pl.iso(monday)]
+        hills = [u for _, u in all_units(w) if u["name"] == "VO2max-Intervalle"]
+        self.assertEqual(len(hills), 1)
+        self.assertTrue(hills[0]["title"].startswith("Hügeltraining"))
+        self.assertIn("bergauf", hills[0]["detail"])
+        self.assertTrue(hills[0]["why"].startswith("Bringt: stärkt Beine"))
