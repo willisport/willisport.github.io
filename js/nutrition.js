@@ -85,6 +85,27 @@ function nutTimingLines(units, c, st) {
     lines.push("Ruhetag: Kohlenhydrate moderat, Eiweiß gleichmäßig über den Tag verteilen, bei den Fetten darfst du heute ruhig mehr nehmen.");
     return lines;
   }
+  const sess = typeof nutSessions === "function" ? nutSessions(units) : [];
+  if (sess.length) {
+    const t = nutFmtHm;
+    sess.forEach(s => {
+      const u = active.find(x => (x.title || x.name) === s.name) || {};
+      const g = unitHourGroup(u);
+      const hard = NUT_HARD_RE.test(s.name);
+      const head = `${s.name} (${t(s.start)}–${t(s.end)} Uhr)`;
+      if (s.start <= 8 * 60 + 30 && s.mins <= 75 && (g === "Rad" || g === "Laufen") && !hard) {
+        lines.push(`${head}: nüchtern ist ok, vorher nur Wasser oder Kaffee. Frühstück bis spätestens ${t(s.end + 60)} Uhr mit ca. ${Math.round(0.35 * kg)} g Eiweiß und ${Math.round(0.8 * kg)} g Kohlenhydraten.`);
+      } else if (s.mins >= 75 || hard || g === "Ergo") {
+        lines.push(`${head}: große Mahlzeit zwischen ${t(s.start - 180)} und ${t(s.start - 120)} Uhr (ca. ${Math.round(1.5 * kg)} g Kohlenhydrate, wenig Fett und Ballaststoffe), kleiner Snack bis ${t(s.start - 45)} Uhr. Währenddessen ab 60 min 40–60 g Kohlenhydrate pro Stunde, im Training schrittweise mehr (Magen-Training für den Backyard). Danach bis ${t(s.end + 90)} Uhr ca. ${Math.round(1.0 * kg)} g Kohlenhydrate und ${Math.round(0.35 * kg)} g Eiweiß.`);
+      } else if (g === "Kraft") {
+        lines.push(`${head}: zwischen ${t(s.start - 120)} und ${t(s.start - 60)} Uhr eine normale Mahlzeit mit Kohlenhydraten und Eiweiß, danach bis ${t(s.end + 60)} Uhr 30–40 g Eiweiß.`);
+      } else {
+        lines.push(`${head}: eine normale Mahlzeit bis ${t(s.start - 90)} Uhr, danach bis ${t(s.end + 60)} Uhr Eiweiß und Kohlenhydrate.`);
+      }
+    });
+    if (c.load === "hart" || c.load === "sehr hart") lines.push("Harter Tag: Das Fett lieber in die Mahlzeiten legen, die weit vom Training entfernt sind. Direkt vorher und währenddessen verlangsamt Fett die Verdauung.");
+    return lines;
+  }
   const long = active.filter(u => unitHourGroup(u) === "Laufen" && Number(u.plannedDurationMin) >= 75);
   const ergo = active.filter(u => unitHourGroup(u) === "Ergo" || (unitHourGroup(u) === "Rad" && Number(u.plannedDurationMin) >= 90));
   const strength = active.filter(u => unitHourGroup(u) === "Kraft");
@@ -214,7 +235,7 @@ function renderErnaehrung(data) {
         <div class="card-note" style="margin-top:12px;"><b>Beispiel für ca. ${fatExample} g Fett zusätzlich:</b> 2 EL Olivenöl (20 g) + 30 g Walnüsse (20 g) + 120 g Lachs (15 g) + 3 Eier (18 g). Fisch zweimal pro Woche liefert Omega-3, Walnüsse und Chia ebenfalls.</div>
       </div>
 
-      ${nutExamplesCardHtml(slots)}
+      ${nutExamplesCardHtml(slots, viewDate)}
 
       ${nutSettingsCardHtml(st)}
     </div>`;

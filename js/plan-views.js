@@ -29,7 +29,7 @@ function libExerciseRowHtml(e) {
       <input type="text" class="text-input lx-reps" value="${escapeHtml(e.reps)}" placeholder="Wdh." />
       <input type="text" class="text-input lx-rest" value="${escapeHtml(e.rest)}" placeholder="Pause" />
       <input type="number" class="text-input lx-kg" value="${e.weightKg ? escapeHtml(e.weightKg) : ""}" placeholder="kg" step="0.5" min="0" />
-      <button class="btn-small lx-del" type="button" title="Übung entfernen">✕</button>
+      <span class="lx-actions"><button class="btn-small lx-anim" type="button" title="Animation und Anleitung zeigen" hidden>▶</button><button class="btn-small lx-del" type="button" title="Übung entfernen">✕</button></span>
     </div>`;
 }
 

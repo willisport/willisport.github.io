@@ -818,3 +818,7 @@ input[type="checkbox"] { accent-color: var(--ocean-500); width: 16px; height: 16
 .nut-ex-items { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--text-dim); display: grid; gap: 2px; }
 .nut-ex-sum { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .nut-ex-sum b { color: var(--text); }
+
+.lib-ex .lx-actions { display: inline-flex; gap: 4px; justify-self: end; }
+.lib-ex .lx-anim { color: var(--sky-400); }
+.lib-ex .lx-anim[hidden] { display: none; }

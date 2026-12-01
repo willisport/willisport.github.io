@@ -7,25 +7,34 @@
 /** c = Kohlenhydrate, p = Eiweiß, f = Fett (g pro 100 g); piece = Gramm pro Stück */
 const NUT_FOODS = {
   oats:        { name: "Haferflocken",             c: 59, p: 13,  f: 7 },
-  rice:        { name: "Reis (gekocht)",           c: 28, p: 2.7, f: 0.3 },
-  pasta:       { name: "Nudeln (gekocht)",         c: 31, p: 5.5, f: 1 },
-  potato:      { name: "Kartoffeln (gekocht)",     c: 17, p: 2,   f: 0.1 },
+  muesli:      { name: "Müsli (ohne Zucker)",      c: 60, p: 11,  f: 7 },
+  rice:        { name: "Reis (roh)",               c: 77, p: 7,   f: 0.6 },
+  pasta:       { name: "Nudeln (roh)",             c: 72, p: 12,  f: 1.5 },
+  couscous:    { name: "Couscous (roh)",           c: 73, p: 13,  f: 1.5 },
+  potato:      { name: "Kartoffeln (roh)",         c: 17, p: 2,   f: 0.1 },
   bread:       { name: "Vollkornbrot",             c: 40, p: 8,   f: 2 },
   toast:       { name: "Toast oder Weißbrot",      c: 50, p: 8,   f: 2.5 },
+  bun:         { name: "Brötchen",                 c: 55, p: 9,   f: 1.5, piece: 60, one: "Brötchen", many: "Brötchen" },
+  wrap:        { name: "Vollkorn-Wrap",            c: 50, p: 9,   f: 7,   piece: 60, one: "Wrap", many: "Wraps" },
   banana:      { name: "Banane",                   c: 23, p: 1.1, f: 0.3, piece: 120, one: "Banane", many: "Bananen" },
+  apple:       { name: "Apfel",                    c: 12, p: 0.3, f: 0.2, piece: 180, one: "Apfel", many: "Äpfel" },
   honey:       { name: "Honig",                    c: 82, p: 0.3, f: 0 },
   ricecake:    { name: "Reiswaffeln",              c: 80, p: 7,   f: 2.5 },
   berries:     { name: "Beeren",                   c: 10, p: 0.8, f: 0.3 },
   dates:       { name: "Datteln",                  c: 65, p: 2,   f: 0.4 },
-  lentils:     { name: "Linsen (gekocht)",         c: 17, p: 9,   f: 0.5 },
+  lentils:     { name: "Linsen (trocken)",         c: 50, p: 24,  f: 1.5 },
   skyr:        { name: "Skyr",                     c: 4,  p: 11,  f: 0.2 },
   quark:       { name: "Magerquark",               c: 4,  p: 12,  f: 0.3 },
   cottage:     { name: "Hüttenkäse",               c: 3,  p: 12,  f: 4 },
-  chicken:     { name: "Hähnchenbrust (roh gewogen)", c: 0, p: 23, f: 1.5 },
+  chicken:     { name: "Hähnchenbrust (roh)",      c: 0,  p: 23,  f: 1.5 },
+  turkey:      { name: "Putenbrust (roh)",         c: 0,  p: 24,  f: 1 },
+  turkeycut:   { name: "Putenbrust-Aufschnitt",    c: 0,  p: 22,  f: 2 },
   tuna:        { name: "Thunfisch (Dose, naturell)", c: 0, p: 24,  f: 1 },
   egg:         { name: "Ei",                       c: 0.7, p: 12.5, f: 9.5, piece: 60, one: "Ei", many: "Eier" },
-  salmon:      { name: "Lachs",                    c: 0,  p: 20,  f: 13 },
-  beef:        { name: "Rinderhack (mager)",       c: 0,  p: 21,  f: 5 },
+  salmon:      { name: "Lachs (roh)",              c: 0,  p: 20,  f: 13 },
+  fish:        { name: "Seelachs oder Kabeljau (roh)", c: 0, p: 17, f: 0.7 },
+  shrimp:      { name: "Garnelen",                 c: 0,  p: 18,  f: 1 },
+  beef:        { name: "Rinderhack (mager, roh)",  c: 0,  p: 21,  f: 5 },
   tofu:        { name: "Tofu",                     c: 1.5, p: 12, f: 6.5 },
   whey:        { name: "Eiweißpulver",             c: 5,  p: 78,  f: 6 },
   milk:        { name: "Milch (1,5 %)",            c: 4.8, p: 3.4, f: 1.5 },
@@ -34,6 +43,7 @@ const NUT_FOODS = {
   oil:         { name: "Olivenöl",                 c: 0,  p: 0,   f: 100 },
   walnuts:     { name: "Walnüsse",                 c: 7,  p: 15,  f: 65 },
   cheese:      { name: "Käse (Gouda o. ä.)",       c: 0,  p: 25,  f: 27 },
+  avocado:     { name: "Avocado",                  c: 2,  p: 2,   f: 15 },
   nutbutter:   { name: "Erdnussmus",               c: 12, p: 25,  f: 50 },
 };
 
@@ -42,37 +52,55 @@ const NUT_EXAMPLES = {
   breakfast: [
     { name: "Haferflocken mit Skyr und Banane", items: [["oats", 80], ["skyr", 250], ["banana", 120], ["walnuts", 20]] },
     { name: "Vollkornbrot mit Eiern und Hüttenkäse", items: [["bread", 120], ["egg", 180], ["cottage", 100], ["veg", 100]] },
+    { name: "Müsli mit Quark und Beeren", items: [["muesli", 80], ["quark", 250], ["berries", 100], ["walnuts", 15]] },
+    { name: "Brötchen mit Putenbrust und Rührei", items: [["bun", 120], ["turkeycut", 80], ["egg", 120], ["veg", 100]] },
+    { name: "Porridge mit Eiweißpulver und Apfel", items: [["oats", 70], ["milk", 250], ["whey", 25], ["apple", 180], ["honey", 10]] },
   ],
   lunch: [
-    { name: "Reis mit Hähnchen und Gemüse", items: [["rice", 250], ["chicken", 150], ["veg", 200], ["oil", 10]] },
-    { name: "Nudeln mit Thunfisch und Tomatensauce", items: [["pasta", 300], ["tuna", 150], ["tomato", 150], ["oil", 10]] },
+    { name: "Reis mit Hähnchen und Gemüse", items: [["rice", 90], ["chicken", 150], ["veg", 200], ["oil", 10]] },
+    { name: "Nudeln mit Thunfisch und Tomatensauce", items: [["pasta", 110], ["tuna", 150], ["tomato", 150], ["oil", 10]] },
+    { name: "Kartoffeln mit Lachs und Gemüse", items: [["potato", 400], ["salmon", 130], ["veg", 200]] },
+    { name: "Couscous mit Putenbrust und Gemüse", items: [["couscous", 90], ["turkey", 150], ["veg", 200], ["oil", 10]] },
+    { name: "Wrap mit Hähnchen, Salat und Avocado", items: [["wrap", 120], ["chicken", 130], ["veg", 150], ["avocado", 50]] },
+    { name: "Reispfanne mit Tofu und Gemüse", items: [["rice", 90], ["tofu", 200], ["veg", 200], ["oil", 10]] },
   ],
   snackPre: [
     { name: "Banane mit Honigtoast", items: [["banana", 150], ["toast", 60], ["honey", 15]] },
     { name: "Reiswaffeln mit Honig und Banane", items: [["ricecake", 40], ["honey", 20], ["banana", 120]] },
+    { name: "Brötchen mit Honig und Banane", items: [["bun", 60], ["honey", 20], ["banana", 100]] },
+    { name: "Haferbrei mit Banane und Honig", items: [["oats", 60], ["milk", 200], ["banana", 120], ["honey", 10]] },
   ],
   snackPost: [
     { name: "Skyr mit Haferflocken und Beeren", items: [["skyr", 250], ["oats", 40], ["berries", 100], ["honey", 10]] },
     { name: "Eiweißshake mit Milch und Banane", items: [["whey", 30], ["milk", 300], ["banana", 120], ["oats", 30]] },
+    { name: "Quark mit Müsli und Apfel", items: [["quark", 250], ["muesli", 50], ["apple", 180]] },
+    { name: "Brötchen mit Putenbrust und Skyr", items: [["bun", 60], ["turkeycut", 60], ["skyr", 200], ["apple", 180]] },
   ],
   snackGeneral: [
     { name: "Quark mit Beeren und Nüssen", items: [["quark", 250], ["berries", 100], ["walnuts", 15], ["honey", 10]] },
     { name: "Vollkornbrot mit Erdnussmus und Banane", items: [["bread", 80], ["nutbutter", 20], ["banana", 100], ["skyr", 150]] },
+    { name: "Hüttenkäse mit Apfel und Walnüssen", items: [["cottage", 200], ["apple", 180], ["walnuts", 15], ["honey", 10]] },
   ],
   dinner: [
     { name: "Kartoffeln mit Rinderhack und Gemüse", items: [["potato", 350], ["beef", 150], ["veg", 200], ["oil", 10]] },
-    { name: "Linsen-Pfanne mit Ei", items: [["lentils", 300], ["egg", 120], ["veg", 150], ["oil", 10]] },
+    { name: "Linsen-Pfanne mit Ei", items: [["lentils", 100], ["egg", 120], ["veg", 150], ["oil", 10]] },
+    { name: "Nudeln mit Hähnchen und Gemüse", items: [["pasta", 100], ["chicken", 150], ["veg", 200], ["tomato", 100], ["oil", 10]] },
+    { name: "Reis mit Seelachs und Brokkoli", items: [["rice", 90], ["fish", 180], ["veg", 250], ["oil", 10]] },
+    { name: "Abendbrot mit Ei und Käse", items: [["bread", 150], ["egg", 180], ["cheese", 30], ["veg", 150]] },
+    { name: "Reis mit Garnelen und Gemüse", items: [["rice", 90], ["shrimp", 200], ["veg", 250], ["oil", 10]] },
   ],
 };
 
 /** Helfer-Listen: Portion, Gramm Kohlenhydrate bzw. Eiweiß, kcal */
 const NUT_CARB_FOODS = [
-  { name: "Reis (gekocht)", portion: "150 g", g: 42, kcal: 195 },
-  { name: "Nudeln (gekocht)", portion: "150 g", g: 46, kcal: 235 },
-  { name: "Kartoffeln (gekocht)", portion: "250 g", g: 43, kcal: 190 },
-  { name: "Süßkartoffel (gekocht)", portion: "250 g", g: 50, kcal: 215 },
+  { name: "Reis (roh gewogen)", portion: "60 g", g: 46, kcal: 210 },
+  { name: "Nudeln (roh gewogen)", portion: "70 g", g: 50, kcal: 245 },
+  { name: "Kartoffeln (roh, geschält)", portion: "250 g", g: 43, kcal: 190 },
+  { name: "Süßkartoffel (roh)", portion: "250 g", g: 50, kcal: 215 },
+  { name: "Couscous (roh gewogen)", portion: "60 g", g: 44, kcal: 215 },
   { name: "Haferflocken", portion: "60 g", g: 35, kcal: 225 },
   { name: "Vollkornbrot", portion: "2 Scheiben (80 g)", g: 32, kcal: 190 },
+  { name: "Brötchen", portion: "1 Stück (60 g)", g: 33, kcal: 160 },
   { name: "Banane", portion: "1 mittelgroße (120 g)", g: 27, kcal: 105 },
   { name: "Reiswaffeln", portion: "3 Stück (25 g)", g: 20, kcal: 95 },
   { name: "Honig", portion: "1 EL (20 g)", g: 16, kcal: 60 },
@@ -84,15 +112,15 @@ const NUT_CARB_FOODS = [
 const NUT_PROTEIN_FOODS = [
   { name: "Magerquark", portion: "250 g", g: 30, kcal: 170 },
   { name: "Skyr", portion: "250 g", g: 27, kcal: 160 },
-  { name: "Hähnchenbrust", portion: "150 g roh", g: 34, kcal: 165 },
+  { name: "Hähnchenbrust (roh gewogen)", portion: "150 g", g: 34, kcal: 165 },
   { name: "Thunfisch (Dose, naturell)", portion: "1 Dose (120 g)", g: 28, kcal: 130 },
   { name: "Eier", portion: "3 Stück", g: 20, kcal: 220 },
   { name: "Hüttenkäse", portion: "200 g", g: 24, kcal: 200 },
-  { name: "Rinderhack (mager)", portion: "150 g", g: 31, kcal: 205 },
-  { name: "Lachs", portion: "150 g", g: 30, kcal: 310 },
+  { name: "Rinderhack (mager, roh)", portion: "150 g", g: 31, kcal: 205 },
+  { name: "Lachs (roh)", portion: "150 g", g: 30, kcal: 310 },
   { name: "Tofu", portion: "200 g", g: 24, kcal: 240 },
   { name: "Eiweißpulver", portion: "1 Messlöffel (30 g)", g: 23, kcal: 120 },
-  { name: "Linsen (gekocht)", portion: "200 g", g: 18, kcal: 230 },
+  { name: "Linsen (trocken gewogen)", portion: "80 g", g: 19, kcal: 265 },
   { name: "Milch (1,5 %)", portion: "300 ml", g: 10, kcal: 140 },
   { name: "Putenbrust-Aufschnitt", portion: "100 g", g: 22, kcal: 105 },
 ];
@@ -131,7 +159,10 @@ function nutSlots(units, c) {
     let tag = null, session = null;
     if (pre && (!post || pre.start - s.min <= 120)) { tag = "pre"; session = pre; }
     else if (post) { tag = "post"; session = post; }
-    return { ...s, tag, session };
+    let min = s.min;
+    if (tag === "pre") min = Math.round((session.start - 100) / 15) * 15;          // ca. 1,5 Stunden vor der Einheit
+    else if (tag === "post") min = Math.round((session.end + 40) / 15) * 15;       // kurz nach der Einheit
+    return { ...s, tag, session, min, time: nutFmtHm(min) };
   });
   const wC = [0.25, 0.3, 0.2, 0.25], wP = [0.25, 0.25, 0.25, 0.25], wF = [0.25, 0.3, 0.15, 0.3];
   slots.forEach((s, i) => {
@@ -197,13 +228,16 @@ function nutSlotsCardHtml(slots, c) {
       </div>`;
 }
 
-function nutExamplesCardHtml(slots) {
-  const sections = slots.map(s => {
+function nutExamplesCardHtml(slots, dateIso) {
+  const dayIdx = Math.floor(new Date((dateIso || "2026-12-01") + "T12:00:00").getTime() / 86400000);
+  const sections = slots.map((s, si) => {
     const key = nutExampleKey(s);
-    const meals = (NUT_EXAMPLES[key] || []).map(m => nutScaleMeal(m, s));
+    const list = NUT_EXAMPLES[key] || [];
+    const picks = list.length <= 2 ? list : [list[(dayIdx * 2 + si) % list.length], list[(dayIdx * 2 + si + 1) % list.length]];     // wechselt jeden Tag
+    const meals = picks.map(m => nutScaleMeal(m, s));
     return `
       <div class="nut-ex-slot">
-        <div class="nut-meal-name">${escapeHtml(s.name)} <span class="card-note">Ziel ca. ${s.carbs} g Kohlenhydrate · ${s.protein} g Eiweiß · ${s.fat} g Fett</span>${s.tag === "pre" ? ' <span class="nut-tag nut-tag-pre">vor der Einheit</span>' : s.tag === "post" ? ' <span class="nut-tag nut-tag-post">nach der Einheit</span>' : ""}</div>
+        <div class="nut-meal-name">${escapeHtml(s.name)} <b>ca. ${s.time} Uhr</b> <span class="card-note">Ziel ca. ${s.carbs} g Kohlenhydrate · ${s.protein} g Eiweiß · ${s.fat} g Fett</span>${s.tag === "pre" ? ' <span class="nut-tag nut-tag-pre">vor der Einheit</span>' : s.tag === "post" ? ' <span class="nut-tag nut-tag-post">nach der Einheit</span>' : ""}</div>
         <div class="nut-ex-grid">
           ${meals.map(m => `
             <div class="nut-ex">

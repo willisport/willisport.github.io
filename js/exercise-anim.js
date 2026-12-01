@@ -261,15 +261,21 @@
 
   /* ------------------------------------------------------------------ Antippen */
 
-  const ROW_SEL = ".exercise-row, .uacc-ex li";
+  const ROW_SEL = ".exercise-row, .uacc-ex li, .lib-ex";
 
   function rowName(row) {
+    if (row.classList.contains("lib-ex")) { const i = row.querySelector(".lx-name"); return i ? i.value.trim() : ""; }
     const n = row.querySelector(".exercise-name, b");
     return (n ? n.textContent : row.textContent || "").trim();
   }
 
   function tagRows(root) {
     (root || document).querySelectorAll(ROW_SEL).forEach(row => {
+      if (row.classList.contains("lib-ex")) {          // Bibliothek (bearbeiten): Abspiel-Knopf neben der Übung
+        const btn = row.querySelector(".lx-anim");
+        if (btn) btn.hidden = !findAnim(rowName(row));
+        return;
+      }
       if (row.dataset.animChecked === "1" || row.closest(".anim-panel")) return;
       row.dataset.animChecked = "1";
       const anim = findAnim(rowName(row));
@@ -295,6 +301,8 @@
   }
 
   document.addEventListener("click", (e) => {
+    const lib = e.target.closest ? e.target.closest(".lx-anim") : null;
+    if (lib) { toggle(lib.closest(".lib-ex")); return; }
     if (e.target.closest(".anim-panel")) return;
     if (e.target.closest("input, select, textarea, button, a")) return;
     const row = e.target.closest ? e.target.closest(ROW_SEL) : null;
@@ -304,6 +312,14 @@
     if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("has-anim")) {
       e.preventDefault();
       toggle(e.target);
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.classList && e.target.classList.contains("lx-name")) {
+      const row = e.target.closest(".lib-ex");
+      const btn = row && row.querySelector(".lx-anim");
+      if (btn) btn.hidden = !findAnim(rowName(row));
     }
   });
 
@@ -319,7 +335,11 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   scheduleTag();
 
-  function register(list) { list.forEach(a => ANIMS.push(a)); scheduleTag(); }
+  function register(list) {
+    list.forEach(a => ANIMS.push(a));
+    document.querySelectorAll('[data-anim-checked="1"]:not(.has-anim)').forEach(r => { delete r.dataset.animChecked; });     // Zeilen nochmal prüfen
+    scheduleTag();
+  }
   const mix = (a, b, k) => (Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k);
   window.EA = { f1, ease, clamp01, rad, rep, pt, joint, line, poly, dot, label, mix, register };
   window.ExerciseAnim = { findAnim, tagRows, ANIMS };
