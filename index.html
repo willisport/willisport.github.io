@@ -42,6 +42,10 @@
       <button class="nav-item" data-tab="kraft">
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8v8M17.5 8v8M3.5 10v4M20.5 10v4M6.5 12h11"/></svg></span><span>Kraft</span>
       </button>
+      <button class="nav-item" data-tab="ernaehrung">
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8c-2.2-2-6.5-1.2-6.5 3.2 0 4 3 8.8 6.5 8.8s6.5-4.800 6.500-8.800C18.500 6.800 14.200 6 12 8z"/><path d="M12 8c0-2 1.100-3.600 3-4.500"/></svg></span>
+        <span>Ernährung</span>
+      </button>
       <button class="nav-item" data-tab="planaenderungen">
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 8.5l2 2"/></svg></span><span>Anfragen</span>
       </button>
@@ -67,6 +71,7 @@
     <section class="tab-panel" id="tab-performance" data-tab-panel="performance"></section>
     <section class="tab-panel" id="tab-coach" data-tab-panel="coach"></section>
     <section class="tab-panel" id="tab-kraft" data-tab-panel="kraft"></section>
+    <section class="tab-panel" id="tab-ernaehrung" data-tab-panel="ernaehrung"></section>
     <section class="tab-panel" id="tab-planaenderungen" data-tab-panel="planaenderungen"></section>
     <section class="tab-panel" id="tab-dienstplan" data-tab-panel="dienstplan"></section>
     <section class="tab-panel" id="tab-logins" data-tab-panel="logins"></section>
@@ -81,6 +86,7 @@
       <button class="bn-item" data-tab="performance"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17l5.5-5.5 4 4L20.5 7.5"/><path d="M15 7.5h5.5V13"/></svg></span><span>Perf.</span></button>
       <button class="bn-item" data-tab="coach"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5z"/></svg></span><span>Coach</span></button>
       <button class="bn-item" data-tab="kraft"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8v8M17.5 8v8M3.5 10v4M20.5 10v4M6.5 12h11"/></svg></span><span>Kraft</span></button>
+      <button class="bn-item" data-tab="ernaehrung"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8c-2.2-2-6.5-1.2-6.5 3.2 0 4 3 8.8 6.5 8.8s6.5-4.800 6.500-8.800C18.500 6.800 14.200 6 12 8z"/><path d="M12 8c0-2 1.100-3.600 3-4.500"/></svg></span><span>Essen</span></button>
       <button class="bn-item" data-tab="planaenderungen"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 8.5l2 2"/></svg></span><span>Anfragen</span></button>
       <button class="bn-item" data-tab="dienstplan"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="3"/><path d="M9 4.5h6M9 10h6M9 14h6"/></svg></span><span>Dienst</span></button>
       <button class="bn-item" data-tab="logins" hidden><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="3.5"/><path d="M12 12h8.5M17.5 12v3M20.5 12v2"/></svg></span><span>Logins</span></button>
@@ -105,6 +111,8 @@
 <script src="js/plan-views.js?v=20261201a"></script>
 <script src="js/plan-extras.js?v=20261201a"></script>
 <script src="js/plan-command.js?v=20261201a"></script>
+<script src="js/exercise-anim.js?v=20261201a"></script>
+<script src="js/nutrition.js?v=20261201a"></script>
 <script>
   // Offline-Cache / schneller Start (Ausschalten: Seite mit ?nosw=1 oeffnen)
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {

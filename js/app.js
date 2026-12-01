@@ -2263,6 +2263,7 @@ function renderAll(freshData) {
   renderPerformance(data);
   renderCoach(data);
   renderKraft(data);
+  if (typeof renderErnaehrung === "function") renderErnaehrung(data);
   renderPlanaenderungen(data);
   renderDienstplan();
   renderLogins();

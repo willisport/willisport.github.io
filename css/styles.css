@@ -745,3 +745,60 @@ input[type="checkbox"] { accent-color: var(--ocean-500); width: 16px; height: 16
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Übungs-Animationen (Antippen einer Übung) ---------- */
+
+.exercise-row.has-anim, .uacc-ex li.has-anim { cursor: pointer; }
+.exercise-row.has-anim .exercise-name::after,
+.uacc-ex li.has-anim > b::after { content: "▶ Anleitung"; margin-left: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sky-400); }
+.exercise-row.has-anim.anim-open .exercise-name::after,
+.uacc-ex li.has-anim.anim-open > b::after { content: "▼ schließen"; }
+.exercise-row.has-anim:focus-visible, .uacc-ex li.has-anim:focus-visible { outline: 2px solid var(--sky-400); outline-offset: 2px; }
+
+.anim-panel { background: var(--surface-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); padding: 14px; margin: 6px 0 4px; cursor: default; }
+.uacc-ex .anim-panel { margin: 10px 0 6px; }
+.anim-title { font-family: var(--font-display); font-weight: 700; font-size: 17px; letter-spacing: -0.01em; color: var(--text); }
+.anim-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.anim-stage { display: block; width: 100%; max-width: 420px; margin: 10px auto 4px; background: var(--surface-2); border-radius: var(--r-md); }
+.anim-stage .a-prop { stroke: var(--muted); stroke-width: 2; fill: none; opacity: .7; }
+.anim-stage .a-prop-fill { fill: var(--muted); opacity: .8; }
+.anim-stage .a-plate { fill: var(--amber); opacity: .55; }
+.anim-stage .a-cable { stroke: var(--amber); stroke-width: 2; fill: none; }
+.anim-stage .a-body { stroke: var(--ice-300); stroke-opacity: .85; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.anim-stage .a-neck { stroke: var(--ice-300); stroke-width: 6; stroke-linecap: round; }
+.anim-stage .a-limb { stroke: var(--sky-400); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.anim-stage .a-head { fill: var(--ice-300); }
+.anim-stage .a-hand { fill: var(--amber); }
+.anim-stage .a-glow { fill: var(--amber); }
+.anim-stage .a-inset { fill: none; stroke: var(--muted); stroke-width: 2; opacity: .8; }
+.anim-stage .a-thumb { fill: var(--amber); }
+.anim-stage .a-text { fill: var(--muted); font-size: 10px; font-family: var(--font-body, system-ui, sans-serif); }
+.anim-phase { min-height: 2.8em; text-align: center; font-weight: 650; font-size: 14px; color: var(--text); margin: 6px 4px; }
+.anim-ctl { display: flex; justify-content: center; margin-bottom: 8px; }
+.anim-steps { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13.5px; color: var(--text-dim); line-height: 1.5; }
+.anim-tips { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.anim-tips li::before { content: "Tipp · "; color: var(--teal); font-weight: 700; }
+
+/* ---------- Ernährung ---------- */
+
+.nut-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.nut-day { background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); color: var(--text-dim); padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 650; cursor: pointer; }
+.nut-day b { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+.nut-day.is-active { border-color: var(--sky-400); background: rgba(108, 182, 255, .14); color: var(--sky-400); }
+.nut-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.nut-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--text-dim); font-weight: 600; }
+.nut-chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.nut-macros { display: grid; gap: 14px; }
+.nut-macro-top { display: flex; justify-content: space-between; font-size: 14px; }
+.nut-macro-top b { font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.nut-macro-track { height: 10px; background: var(--surface-2); border-radius: 6px; overflow: hidden; margin: 5px 0 4px; }
+.nut-macro-track > div { height: 100%; border-radius: 6px; }
+.nut-macro-sub { font-size: 12px; color: var(--muted); }
+.nut-meals { display: grid; gap: 8px; }
+.nut-meal { background: var(--surface-2); border-radius: var(--r-md); padding: 10px 14px; }
+.nut-meal-name { font-weight: 650; font-size: 14px; margin-bottom: 4px; }
+.nut-meal-vals { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--text-dim); }
+.nut-meal-vals b { color: var(--text); font-variant-numeric: tabular-nums; }
+.nut-fats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.nut-fat { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--surface-2); border-radius: var(--r-md); padding: 9px 14px; font-size: 13.5px; }
+.nut-fat-g { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--c-core); white-space: nowrap; }
