@@ -242,6 +242,55 @@ function futureWeekDays(monday, data) {
   return days;
 }
 
+/* Stunden je Gruppe (gleiche Aufteilung wie im Telegram-Wochenrückblick) */
+const HOUR_GROUPS = [
+  { key: "Laufen", color: "var(--c-lauf)" },
+  { key: "Rad", color: "var(--c-rad)" },
+  { key: "Ergo", color: "#ffd60a" },
+  { key: "Kraft", color: "var(--c-kraft)" },
+  { key: "Core/Geräte", color: "var(--c-core)" },
+  { key: "Mobility", color: "var(--muted)" },
+];
+
+function unitHourGroup(u) {
+  const name = `${u.name || ""} ${u.title || ""}`;
+  if (u.type === "rad") return name.includes("Ergo") ? "Ergo" : "Rad";
+  if (u.type === "lauf") return "Laufen";
+  if (u.type === "kraft" || u.type === "emom") return "Kraft";
+  if (u.type === "core") return name.includes("Mobility") ? "Mobility" : "Core/Geräte";
+  return null;
+}
+
+/** Geplante Zeit der Woche je Gruppe: Balken + Zahlen (Stunden/Minuten). card=true: eigene Karte. */
+function weekHoursHtml(days, opts = {}) {
+  const mins = {};
+  (days || []).forEach(d => (d.units || []).forEach(u => {
+    const g = unitHourGroup(u), m = Number(u.plannedDurationMin || u.durationMin || 0);
+    if (g && m > 0) mins[g] = (mins[g] || 0) + m;
+  }));
+  const groups = HOUR_GROUPS.filter(g => mins[g.key] > 0);
+  const total = groups.reduce((s, g) => s + mins[g.key], 0);
+  if (!total) return "";
+  const bar = groups.map(g => `<div title="${escapeHtml(g.key)} ${escapeHtml(fmtMin(mins[g.key]))}" style="width:${(mins[g.key] / total * 100).toFixed(1)}%; background:${g.color};"></div>`).join("");
+  const stats = groups.map(g => `
+      <div class="stat">
+        <span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(mins[g.key]))}</span>
+        <span class="stat-label"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${g.color}; margin-right:6px;"></span>${escapeHtml(g.key)}</span>
+      </div>`).join("");
+  const inner = `
+      <div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--surface-2); gap:2px; margin:6px 0 14px;">${bar}</div>
+      <div class="stat-row" style="gap:20px 26px;">
+        <div class="stat"><span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(total))}</span><span class="stat-label">Gesamt</span></div>
+        ${stats}
+      </div>`;
+  if (!opts.card) return `<div style="margin:4px 0 14px;">${inner}</div>`;
+  return `
+    <div class="card">
+      <div class="card-head"><span class="card-title">${escapeHtml(opts.title || "Stunden diese Woche")}</span><span class="card-note">geplante Zeit nach Art</span></div>
+      ${inner}
+    </div>`;
+}
+
 function futureUnitRowHtml(u, dateStr, days, monday, past = false) {
   return unitAccordionHtml(u, dateStr, { weekDays: past ? null : days, weekStart: monday, statusDot: past });   // Rückblick: kein Verschieben
 }
@@ -320,6 +369,7 @@ function wochePreviewHtml(data) {
         </div>
         <button class="btn-small" type="button" id="wp-next" ${idx === keys.length - 1 ? "disabled" : ""}>▶</button>
       </div>
+      ${weekHoursHtml(days)}
       ${weekRunControlHtml(monday)}
       <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
         <span class="card-note">Springen zu:</span><input type="date" id="wp-jump" class="text-input" style="max-width:160px;" />

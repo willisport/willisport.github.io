@@ -1056,6 +1056,8 @@ function renderWoche(data) {
 
       ${weekRunControlHtml(w.startDate) ? `<div class="card">${weekRunControlHtml(w.startDate)}</div>` : ""}
 
+      ${typeof weekHoursHtml === "function" ? weekHoursHtml(w.days, { card: true, title: "Stunden diese Woche" }) : ""}
+
       <div class="week-grid">${buildWeekOverview(data)}</div>
 
       ${wochePreviewHtml(data)}
