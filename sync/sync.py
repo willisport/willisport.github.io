@@ -360,6 +360,17 @@ def weight_avg_in_week(weights: list, monday_str: str, sunday_str: str, fallback
     return round(sum(vals) / len(vals), 1) if vals else fallback
 
 
+def merge_weight_lists(*lists) -> list:
+    """Mehrere Gewichtslisten ([{date, weightKg}]) zusammenfuehren: ein Wert pro Tag,
+    spaetere Listen gewinnen, Ergebnis nach Datum aufsteigend."""
+    by_day = {}
+    for lst in lists:
+        for w in lst or []:
+            if w.get("date") and w.get("weightKg"):
+                by_day[w["date"]] = {"date": w["date"], "weightKg": w["weightKg"]}
+    return [by_day[d] for d in sorted(by_day)]
+
+
 def load_plan_inputs(dek: bytes) -> dict:
     """Plan-Eingaben (Dienstplan, Termine, Krankheit, Fortschritt, Uebungen), die der
     Browser verschluesselt in overrides.enc.json ablegt."""
@@ -454,25 +465,29 @@ def main():
     # --- Gewicht: bevorzugt Apple Health (per Kurzbefehl -> health-weight-bridge),
     # sonst Renpho direkt als Rueckfallebene. ---
     weights = []
+    garmin_weights = garmin_source.fetch_weight_history(api, window_start, today)
+    if garmin_weights:
+        print(f"  Gewicht (Garmin Connect): {garmin_weights[-1]['weightKg']} kg am {garmin_weights[-1]['date']}")
     try:
         latest = health_bridge_source.fetch_latest_weight()
         if latest:
-            weights = [latest]
             print(f"  Gewicht (Apple Health via Bridge): {latest['weightKg']} kg am {latest['date']}")
+            weights = [latest]
     except Exception as e:
         print(f"  [warn] health-weight-bridge nicht erreichbar: {e}")
+    weights = merge_weight_lists(garmin_weights, weights)
 
     # Renpho-Fallback: jeder Login (auch ein wiederverwendeter, abgelaufener Token) kann
     # die Renpho-App auf dem Handy ausloggen (nur eine Sitzung pro Konto). Deshalb nur
     # einmal taeglich versuchen, und nur wenn die Bridge (noch) keinen Wert von heute hat.
     RENPHO_HOUR_UTC = 4  # ~6 Uhr Berlin (Sommerzeit) - kurz nach dem ueblichen Morgen-Wiegen
-    if not weights or weights[0]["date"] != iso_date(today):
+    if not weights or weights[-1]["date"] != iso_date(today):
         if datetime.now(timezone.utc).hour == RENPHO_HOUR_UTC:
             try:
                 renpho_weights = renpho_source.fetch_weight_history()
                 print(f"  Renpho: {len(renpho_weights)} Gewichtsmessungen geladen")
                 if renpho_weights:
-                    weights = renpho_weights
+                    weights = merge_weight_lists(garmin_weights, renpho_weights)
             except Exception as e:
                 print(f"  [warn] Renpho-Sync uebersprungen: {e}")
         else:

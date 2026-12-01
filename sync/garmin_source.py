@@ -232,3 +232,25 @@ def fetch_vo2max_history(api: Garmin, end: datetime, days: int = 120) -> list:
     except Exception as e:
         print(f"  [warn] VO2max nicht verfuegbar: {e}")
         return []
+
+
+def fetch_weight_history(api: Garmin, start: datetime, end: datetime) -> list:
+    """Wiegungen aus Garmin Connect (z. B. von einer Garmin-Waage oder ueber MyFitnessPal
+    dorthin geschickt): [{date, weightKg}] aufsteigend, ein Wert pro Tag (der letzte)."""
+    try:
+        data = api.get_weigh_ins(start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    except Exception as e:
+        print(f"  [warn] Garmin-Gewicht nicht verfuegbar: {e}")
+        return []
+    out = {}
+    for day in (data or {}).get("dailyWeightSummaries") or []:
+        latest = day.get("latestWeight") or {}
+        raw = latest.get("weight")
+        date_str = day.get("summaryDate") or latest.get("calendarDate")
+        try:
+            kg = float(raw) / 1000.0 if float(raw) > 400 else float(raw)     # Garmin liefert Gramm
+        except (TypeError, ValueError):
+            continue
+        if date_str and 30 <= kg <= 250:
+            out[date_str] = round(kg, 1)
+    return [{"date": d, "weightKg": out[d]} for d in sorted(out)]

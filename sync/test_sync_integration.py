@@ -179,6 +179,38 @@ class SyncIntegration(unittest.TestCase):
         self.assertEqual(shoe["retireKm"], 700)
 
 
+class WeightSources(unittest.TestCase):
+    def test_merge_one_value_per_day_later_lists_win_sorted(self):
+        garmin = [{"date": "2026-12-01", "weightKg": 88.0}, {"date": "2026-12-02", "weightKg": 87.6}]
+        bridge = [{"date": "2026-12-02", "weightKg": 87.9}]
+        out = sync.merge_weight_lists(garmin, bridge)
+        self.assertEqual(out, [{"date": "2026-12-01", "weightKg": 88.0}, {"date": "2026-12-02", "weightKg": 87.9}])
+        self.assertEqual(sync.merge_weight_lists(None, []), [])
+
+    def test_garmin_weigh_ins_are_parsed_from_grams(self):
+        import garmin_source
+
+        class FakeApi:
+            def get_weigh_ins(self, a, b):
+                return {"dailyWeightSummaries": [
+                    {"summaryDate": "2026-12-02", "latestWeight": {"weight": 88400.0}},
+                    {"summaryDate": "2026-12-03", "latestWeight": {"weight": 87.9}},
+                    {"summaryDate": "2026-12-04", "latestWeight": {"weight": None}},
+                    {"summaryDate": "2026-12-05", "latestWeight": {"weight": 5000.0}}]}
+
+        out = garmin_source.fetch_weight_history(FakeApi(), datetime(2026, 12, 1), datetime(2026, 12, 6))
+        self.assertEqual(out, [{"date": "2026-12-02", "weightKg": 88.4}, {"date": "2026-12-03", "weightKg": 87.9}])
+
+    def test_garmin_weigh_in_failure_returns_empty(self):
+        import garmin_source
+
+        class Broken:
+            def get_weigh_ins(self, a, b):
+                raise RuntimeError("nope")
+
+        self.assertEqual(garmin_source.fetch_weight_history(Broken(), datetime(2026, 12, 1), datetime(2026, 12, 6)), [])
+
+
 class ShoeKm(unittest.TestCase):
     RAW = [{"id": "a", "name": "Ghost 18", "startDate": "2026-10-06", "retireKm": 700, "startKm": 20}]
 
