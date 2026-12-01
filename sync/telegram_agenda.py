@@ -259,6 +259,47 @@ def pct(a, b):
     return f" ({round(a / b * 100)} %)" if b else ""
 
 
+def unit_category(u):
+    """Gruppe fuer die Stundenuebersicht: Laufen, Rad, Ergo, Kraft, Core/Geraete, Mobility."""
+    name = f"{u.get('name') or ''} {u.get('title') or ''}"
+    typ = u.get("type")
+    if typ == "rad":
+        return "Ergo" if "Ergo" in name else "Rad"
+    if typ == "lauf":
+        return "Laufen"
+    if typ in ("kraft", "emom"):
+        return "Kraft"
+    if typ == "core":
+        return "Mobility" if "Mobility" in name else "Core/Geräte"
+    return None
+
+
+def week_hours(week):
+    """Geplante Minuten je Gruppe fuer eine Woche aus dem generierten Plan."""
+    out = {}
+    for wd in WEEKDAYS:
+        for u in ((week.get("days") or {}).get(wd) or {}).get("units") or []:
+            cat = unit_category(u)
+            mins = u.get("plannedDurationMin") or u.get("durationMin") or 0
+            if cat and mins:
+                out[cat] = out.get(cat, 0) + int(mins)
+    return out
+
+
+def fmt_hm(min_):
+    h, m = divmod(int(round(min_)), 60)
+    return f"{h} h {m:02d}" if h else f"{m} min"
+
+
+def hours_line(week):
+    hrs = week_hours(week)
+    if not hrs:
+        return None
+    order = ["Laufen", "Rad", "Ergo", "Kraft", "Core/Geräte", "Mobility"]
+    parts = [f"{c} {fmt_hm(hrs[c])}" for c in order if hrs.get(c)]
+    return f"   Stunden gesamt {fmt_hm(sum(hrs.values()))}: " + " · ".join(parts)
+
+
 def weeks_until(d_iso, today):
     try:
         return max(0, (date.fromisoformat(d_iso[:10]) - today).days // 7), max(0, (date.fromisoformat(d_iso[:10]) - today).days)
@@ -292,6 +333,9 @@ def format_weekly(data, generated, today):
         tg = meta.get("targets") or {}
         lines += ["", f"➡️ Nächste Woche ({date.fromisoformat(nxt_mon).strftime('%d.%m.')}): {meta.get('label', '')}",
                   f"   Ziel: Lauf {de_num(tg.get('runVolumeKm', 0))} km · Rad {de_num(tg.get('bikeVolumeKm', 0), 0)} km · {fmt_h(tg.get('timeMin', 0))}"]
+        hl = hours_line(nxt)
+        if hl:
+            lines.append(hl)
         keys = []
         for wd in WEEKDAYS:
             for u in (nxt.get("days", {}).get(wd) or {}).get("units", []):

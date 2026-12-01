@@ -170,6 +170,18 @@ class Weekly(unittest.TestCase):
                        "Ghost 18: 640,5 / 700 km", "Richtwert fast erreicht", "FTP-Wert ist alt"):
             self.assertIn(needle, self.txt)
 
+    def test_hours_per_category_for_next_week(self):
+        gen = {"weeks": {"2026-10-12": {"meta": {"label": "x", "targets": {}}, "days": {
+            "Montag": {"units": [{"name": "Rad Zone 2", "type": "rad", "plannedDurationMin": 60},
+                                 {"name": "Mobility Beine (12 min)", "type": "core", "plannedDurationMin": 12}]},
+            "Dienstag": {"units": [{"name": "Zone-2-Lauf", "type": "lauf", "plannedDurationMin": 45},
+                                   {"name": "Oberkörper-EMOM", "type": "emom", "plannedDurationMin": 10},
+                                   {"name": "Pull", "type": "kraft", "plannedDurationMin": 50}]},
+            "Mittwoch": {"units": [{"name": "Ergo-Blöcke (Rudern/SkiErg)", "type": "rad", "plannedDurationMin": 50},
+                                   {"name": "Core", "type": "core", "plannedDurationMin": 14}]}}}}}
+        txt = ta.format_weekly(DATA, gen, date(2026, 10, 11))
+        self.assertIn("Stunden gesamt 4 h 01: Laufen 45 min · Rad 1 h 00 · Ergo 50 min · Kraft 1 h 00 · Core/Geräte 14 min · Mobility 12 min", txt)
+
     def test_works_with_minimal_data(self):
         minimal = {"week": {"startDate": "2026-10-05", "targets": {}, "actuals": {}, "days": []}}
         self.assertIn("Wochenrückblick", ta.format_weekly(minimal, None, date(2026, 10, 11)))
