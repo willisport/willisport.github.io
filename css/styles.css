@@ -806,3 +806,15 @@ input[type="checkbox"] { accent-color: var(--ocean-500); width: 16px; height: 16
 .anim-stage .a-far { opacity: .45; }
 .anim-stage .a-torso { stroke: var(--ice-300); stroke-opacity: .6; stroke-width: 20; stroke-linecap: round; fill: none; }
 .anim-stage .a-barend { fill: none; stroke: var(--amber); stroke-width: 4; }
+
+.nut-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; vertical-align: middle; }
+.nut-tag-pre { background: rgba(255, 159, 10, .16); color: var(--amber); }
+.nut-tag-post { background: rgba(48, 209, 88, .16); color: var(--teal); }
+.nut-ex-slot { border-top: 1px solid var(--border-soft); padding-top: 14px; }
+.nut-ex-slot:first-child { border-top: 0; padding-top: 0; }
+.nut-ex-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
+.nut-ex { background: var(--surface-2); border-radius: var(--r-md); padding: 12px 14px; }
+.nut-ex-title { font-weight: 650; font-size: 14px; margin-bottom: 6px; }
+.nut-ex-items { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--text-dim); display: grid; gap: 2px; }
+.nut-ex-sum { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nut-ex-sum b { color: var(--text); }

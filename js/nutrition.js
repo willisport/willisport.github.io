@@ -77,19 +77,6 @@ function nutCompute(units, st) {
   return { mins, trainMin, load, hard, longest, burn: Math.round((base + net) / 10) * 10, kcal, protein, fat, carbs, delta };
 }
 
-function nutMealSplit(c) {
-  const split = {
-    carbs: [0.25, 0.3, 0.2, 0.25],
-    protein: [0.25, 0.25, 0.2, 0.3],
-    fat: [0.25, 0.3, 0.15, 0.3],
-  };
-  if (c.load === "hart" || c.load === "sehr hart") split.carbs = [0.3, 0.25, 0.25, 0.2];
-  const names = ["Frühstück", "Mittag", "Nachmittag / Snack", "Abend"];
-  return names.map((n, i) => ({
-    name: n, carbs: Math.round(c.carbs * split.carbs[i]), protein: Math.round(c.protein * split.protein[i]), fat: Math.round(c.fat * split.fat[i]),
-  }));
-}
-
 function nutTimingLines(units, c, st) {
   const kg = st.weightKg;
   const lines = [];
@@ -166,7 +153,7 @@ function renderErnaehrung(data) {
   const c = nutCompute(units, st);
   const dayName = (days.find(d => d.date === viewDate) || {}).weekday || "";
   const kcalShare = (g, k) => (g * k) / c.kcal;
-  const meals = nutMealSplit(c);
+  const slots = nutSlots(units, c);
   const groups = HOUR_GROUPS.filter(g => c.mins[g.key] > 0);
   const trainChips = groups.length
     ? groups.map(g => `<span class="nut-chip"><i style="background:${g.color}"></i>${escapeHtml(g.key)} ${escapeHtml(fmtMin(c.mins[g.key]))}</span>`).join("")
@@ -203,22 +190,16 @@ function renderErnaehrung(data) {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><span class="card-title">Verteilung über den Tag</span><span class="card-note">Gramm je Mahlzeit, grob</span></div>
-        <div class="nut-meals">
-          ${meals.map(m => `
-            <div class="nut-meal">
-              <div class="nut-meal-name">${escapeHtml(m.name)}</div>
-              <div class="nut-meal-vals"><span><b>${m.carbs}</b> g Kohlenhydrate</span><span><b>${m.protein}</b> g Eiweiß</span><span><b>${m.fat}</b> g Fett</span></div>
-            </div>`).join("")}
-        </div>
-        <div class="card-note" style="margin-top:10px;">Eiweiß in vier Portionen von ${Math.round(c.protein / 4)} g: Das reicht für den Muskelaufbau, mehr auf einmal bringt nichts. Kohlenhydrate, die du während des Trainings isst (Gel, Riegel, Getränk), zählen mit.</div>
-      </div>
+      ${nutSlotsCardHtml(slots, c)}
 
       <div class="card">
         <div class="card-head"><span class="card-title">Rund ums Training</span></div>
         <ul class="tips-list">${timing}</ul>
       </div>
+
+      ${nutHelperCardHtml("Kohlenhydrat-Helfer", "So viele Gramm Kohlenhydrate liefert eine Portion. Addier die Portionen, bis du dein Ziel für heute erreichst (Richtwerte):", NUT_CARB_FOODS, { color: "var(--c-rad)" }, `dein Ziel heute: ${c.carbs} g`)}
+
+      ${nutHelperCardHtml("Eiweiß-Helfer", `So viele Gramm Eiweiß liefert eine Portion. Pro Mahlzeit sind ${Math.round(c.protein / 4)} g ein guter Wert, mehr auf einmal bringt nichts extra (Richtwerte):`, NUT_PROTEIN_FOODS, { color: "var(--c-kraft)" }, `dein Ziel heute: ${c.protein} g`)}
 
       <div class="card">
         <div class="card-head"><span class="card-title">Fett-Helfer</span><span class="card-note">dein Ziel heute: ${c.fat} g Fett</span></div>
@@ -232,6 +213,8 @@ function renderErnaehrung(data) {
         </div>
         <div class="card-note" style="margin-top:12px;"><b>Beispiel für ca. ${fatExample} g Fett zusätzlich:</b> 2 EL Olivenöl (20 g) + 30 g Walnüsse (20 g) + 120 g Lachs (15 g) + 3 Eier (18 g). Fisch zweimal pro Woche liefert Omega-3, Walnüsse und Chia ebenfalls.</div>
       </div>
+
+      ${nutExamplesCardHtml(slots)}
 
       ${nutSettingsCardHtml(st)}
     </div>`;
