@@ -802,3 +802,7 @@ input[type="checkbox"] { accent-color: var(--ocean-500); width: 16px; height: 16
 .nut-fats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 .nut-fat { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--surface-2); border-radius: var(--r-md); padding: 9px 14px; font-size: 13.5px; }
 .nut-fat-g { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--c-core); white-space: nowrap; }
+
+.anim-stage .a-far { opacity: .45; }
+.anim-stage .a-torso { stroke: var(--ice-300); stroke-opacity: .6; stroke-width: 20; stroke-linecap: round; fill: none; }
+.anim-stage .a-barend { fill: none; stroke: var(--amber); stroke-width: 4; }

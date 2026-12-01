@@ -319,5 +319,8 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   scheduleTag();
 
+  function register(list) { list.forEach(a => ANIMS.push(a)); scheduleTag(); }
+  const mix = (a, b, k) => (Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k);
+  window.EA = { f1, ease, clamp01, rad, rep, pt, joint, line, poly, dot, label, mix, register };
   window.ExerciseAnim = { findAnim, tagRows, ANIMS };
 })();
