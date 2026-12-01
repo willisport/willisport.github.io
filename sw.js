@@ -5,7 +5,7 @@
    - alles andere (Icons, GitHub-API ...): unveraendert / Stale-while-revalidate
    Ausschalten: Seite mit ?nosw=1 oeffnen. */
 
-const CACHE = "willi-v1";
+const CACHE = "willi-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
