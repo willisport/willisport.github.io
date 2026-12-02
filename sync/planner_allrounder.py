@@ -621,6 +621,8 @@ class AllrounderPlanner(pl.Planner):
                 note_missing("Schulter/Arme")
 
             ucands = [i for i in pool if i != ii and not ctxs[i].no_gym and level[i] >= 0.85]
+            if arms_day is not None:
+                ucands = [i for i in ucands if i != arms_day] or ucands          # Schulter/Arme und Oberkoerper-EMOM nie am selben Tag (nur wenn es gar nicht anders geht)
 
             def uscore(i):
                 return ((10 if i in (legs_day, endu_day) else 0) + (6 if i in easy_days else 0) - (8 if i == ti else 0) - (20 if i == arms_day else 0)

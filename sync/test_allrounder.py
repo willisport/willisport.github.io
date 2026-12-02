@@ -1031,6 +1031,25 @@ class PlyoAndEquipment(unittest.TestCase):
                 if u["name"] in ("Rückwärtsgehen am Berg", "Stairmaster (15 min)"):
                     self.assertTrue(WD.index(wd) in self.WORK or "Oberkörper-EMOM" in names(w, wd), (monday, wd, u["name"]))
 
+    def test_arms_and_emom_never_on_the_same_day(self):
+        for monday in (date(2027, 1, 11), date(2027, 1, 18), date(2027, 2, 8), date(2027, 3, 8), date(2027, 4, 12)):
+            w = self.week(monday)
+            for wd in WD:
+                n = names(w, wd)
+                self.assertFalse("Schulter/Arme" in n and "Oberkörper-EMOM" in n, (monday, wd, n))
+
+    def test_arms_and_emom_apart_in_a_gentle_restart_week(self):
+        monday = date(2026, 12, 7)
+        rest = [pl.iso(monday + timedelta(days=k)) for k in (0, 2, 4, 6)]
+        raw = {"settings": {"hybridFrom": "2026-11-30", "restDays": rest, "noRunDays": [pl.iso(monday + timedelta(days=k)) for k in range(1, 7)],
+                            "noHardDays": [pl.iso(monday + timedelta(days=k)) for k in range(1, 7)], "noLegsWeeks": [pl.iso(monday)], "hardPlan": {pl.iso(monday): []}},
+               "shifts": {}, "runOverrides": {pl.iso(monday): {"bikeMin": 40, "deload": True}}}
+        w = plan(raw, start=monday)[pl.iso(monday)]
+        for wd in WD:
+            n = names(w, wd)
+            self.assertFalse("Schulter/Arme" in n and "Oberkörper-EMOM" in n, (wd, n))
+        self.assertFalse(any("Lauf" in x or "Beintraining" in x for wd in WD for x in names(w, wd)))
+
     def test_plyo_starts_with_rope_only_twice_a_week(self):
         w = self.week(date(2027, 1, 4))
         p = self.plyos(w)
