@@ -47,7 +47,23 @@ async function pushOverridesNow(overrides) {
   if (typeof IS_HOSTED === "undefined" || !IS_HOSTED || !CURRENT_DEK || !canEdit()) return null;
   if (!OVERRIDES_SERVER_LOADED) throw new Error("Der gespeicherte Stand konnte noch nicht geladen werden – bitte Seite neu laden und nochmal versuchen.");
   clearTimeout(overridesPushTimer);
-  const encrypted = await encryptJson(CURRENT_DEK, overrides);
+  // Schutz vor dem Ueberschreiben (wie in pushOverridesToServer): aktuellen Serverstand holen und nur die eigenen
+  // Aenderungen dieser Seite darueberlegen - sonst ersetzt ein alter Seitenstand Plan-Aenderungen von ausserhalb.
+  let toSend = overrides;
+  if (typeof OVERRIDES_BASE !== "undefined" && OVERRIDES_BASE && typeof fxMerge3 === "function") {
+    let server = null;
+    try { server = await decryptDataFile(CURRENT_DEK, await fetchFreshFile("data/overrides.enc.json")); }
+    catch { throw new Error("Der aktuelle Stand konnte nicht gelesen werden – bitte Seite neu laden und nochmal versuchen."); }
+    if (server && typeof server === "object") {
+      const merged = fxMerge3(OVERRIDES_BASE, overrides, server);
+      if (merged && typeof merged === "object") {
+        toSend = merged;
+        CACHED_OVERRIDES = merged;
+        try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
+      }
+    }
+  }
+  const encrypted = await encryptJson(CURRENT_DEK, toSend);
   const res = await fetch(HOSTED_SYNC_WORKER_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -55,6 +71,7 @@ async function pushOverridesNow(overrides) {
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok || out.ok === false) throw new Error(out.error || `Speichern fehlgeschlagen (${res.status})`);
+  if (typeof fxClone === "function") OVERRIDES_BASE = fxClone(toSend);
   return encrypted;
 }
 
