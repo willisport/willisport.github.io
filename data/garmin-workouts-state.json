@@ -1,19 +1,19 @@
 {
  "items": {
-  "2026-12-08|Zone-2-Lauf": {
-   "hash": "2afbe2482483",
-   "scheduleId": 1860390196,
-   "workoutId": 1781366799
+  "2026-12-08|Rad Zone 2": {
+   "hash": "33122b6dc73f",
+   "scheduleId": 1860422522,
+   "workoutId": 1781399347
   },
   "2026-12-09|Rad Zone 2": {
    "hash": "33122b6dc73f",
    "scheduleId": 1860390197,
    "workoutId": 1781366801
   },
-  "2026-12-10|Zone-2-Lauf": {
-   "hash": "5f622976f35b",
-   "scheduleId": 1860390200,
-   "workoutId": 1781366805
+  "2026-12-10|Rad Zone 2": {
+   "hash": "33122b6dc73f",
+   "scheduleId": 1860422525,
+   "workoutId": 1781399350
   },
   "2026-12-11|Rad Zone 2": {
    "hash": "33122b6dc73f",
@@ -21,9 +21,9 @@
    "workoutId": 1781366806
   },
   "2026-12-11|Stairmaster (15 min)": {
-   "hash": "c686ddab4501",
-   "scheduleId": 1860390204,
-   "workoutId": 1781366808
+   "hash": "72c645e52a46",
+   "scheduleId": 1860422528,
+   "workoutId": 1781399353
   },
   "2026-12-12|Rad Zone 2": {
    "hash": "51957a07100f",
@@ -35,20 +35,15 @@
    "scheduleId": 1860390206,
    "workoutId": 1781366809
   },
-  "2026-12-13|Stairmaster (15 min)": {
-   "hash": "e2e74e3be4f3",
-   "scheduleId": 1860390207,
-   "workoutId": 1781366810
-  },
-  "2026-12-14|Rad Zone 2": {
-   "hash": "6d159343d99b",
-   "scheduleId": 1860342690,
-   "workoutId": 1781318316
+  "2026-12-14|Zone-2-Lauf": {
+   "hash": "b44bb9fbabd8",
+   "scheduleId": 1860422530,
+   "workoutId": 1781399354
   },
   "2026-12-15|Zone-2-Lauf": {
-   "hash": "b44bb9fbabd8",
-   "scheduleId": 1860361270,
-   "workoutId": 1781337318
+   "hash": "1d01aaa6b9da",
+   "scheduleId": 1860422536,
+   "workoutId": 1781399361
   },
   "2026-12-16|Rad Zone 2": {
    "hash": "6d159343d99b",
@@ -56,9 +51,9 @@
    "workoutId": 1774027753
   },
   "2026-12-17|Zone-2-Lauf": {
-   "hash": "1d01aaa6b9da",
-   "scheduleId": 1860361275,
-   "workoutId": 1781337322
+   "hash": "b44bb9fbabd8",
+   "scheduleId": 1860422541,
+   "workoutId": 1781399365
   },
   "2026-12-19|Zone-2-Lauf": {
    "hash": "5082d4341392",
