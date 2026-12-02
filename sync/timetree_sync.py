@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -31,6 +32,8 @@ TZ = ZoneInfo("Europe/Berlin")
 CALENDAR_ID = os.environ.get("TIMETREE_CALENDAR_ID", "1083213717")      # "Laurisch Arbeit"
 LABEL_ID = 3                                                            # blau
 HORIZON_DAYS = 120
+LOGIC_VERSION = 2          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
+SHIFT_TITLE = re.compile(r"^Willi \((\d{2}:\d{2})-(\d{2}:\d{2})\)$")      # so heissen die Schicht-Eintraege (von uns angelegt)
 RETRY_AFTER_HOURS = 6
 
 
@@ -65,7 +68,7 @@ def wanted_events(inputs: dict, today: datetime, horizon_days: int = HORIZON_DAY
 
 
 def fingerprint(wanted: list[dict]) -> str:
-    raw = json.dumps([[w["key"], w["end"], w["title"]] for w in wanted], ensure_ascii=False, sort_keys=True)
+    raw = json.dumps([LOGIC_VERSION] + [[w["key"], w["end"], w["title"]] for w in wanted], ensure_ascii=False, sort_keys=True)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
@@ -86,13 +89,25 @@ def _event_key(ev: dict):
     return f"{dt.strftime('%Y-%m-%d')}|{dt.strftime('%H:%M')}"
 
 
-def plan_changes(wanted: list[dict], existing: list[dict], created: dict) -> tuple[list[dict], list[str]]:
-    """Was fehlt (anlegen) und was dieses Programm frueher angelegt hat, aber nicht mehr im Plan steht (loeschen)."""
+def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today: str | None = None, last_date: str | None = None) -> tuple[list[dict], list[str]]:
+    """Was fehlt (anlegen) und was wir selbst angelegt haben, aber nicht mehr im Plan steht (loeschen).
+
+    Als "von uns" gelten (1) Eintraege aus dem State und (2) Schicht-Eintraege im Format "Willi (HH:MM-HH:MM)"
+    ab heute und nur bis zum letzten Tag, den der Plan kennt (so bleibt alles dahinter unangetastet).
+    Alles andere (Familie, Termine von Hand, Schulungen) wird nie geloescht."""
     wanted_keys = {w["key"] for w in wanted}
     have = {_event_key(e) for e in existing} - {None}
     to_create = [w for w in wanted if w["key"] not in have]
     existing_ids = {str(_event_id(e)) for e in existing if _event_id(e)}
     to_delete = [eid for eid, key in (created or {}).items() if key not in wanted_keys and eid in existing_ids]
+    if today and last_date:
+        for e in existing:
+            key, eid = _event_key(e), _event_id(e)
+            if not key or not eid or str(eid) in to_delete or key in wanted_keys:
+                continue
+            day = key.split("|")[0]
+            if today <= day <= last_date and SHIFT_TITLE.match(str(e.get("title") or "")):
+                to_delete.append(str(eid))
     return to_create, to_delete
 
 
@@ -154,11 +169,13 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
             api_factory = lambda: TimeTreeApi(None, email, password, device_uuid=state["device"])   # noqa: E731
         api = api_factory()
         existing = api._get_events(CALENDAR_ID)
-        to_create, to_delete = plan_changes(wanted, existing, created)
+        last_date = max([d for d, sh in (inputs or {}).get("shifts", {}).items() if sh] or [None]) if (inputs or {}).get("shifts") else None
+        to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date)
         if dry_run:
             summary["created"], summary["deleted"] = len(to_create), len(to_delete)
             summary["skipped"] = "Probelauf"
-            summary["plan"] = {"create": [w["key"] + " " + w["title"] for w in to_create], "delete": to_delete}
+            names = {str(_event_id(e)): f"{_event_key(e)} {e.get('title')}" for e in existing}
+            summary["plan"] = {"create": [w["key"] + " " + w["title"] for w in to_create], "delete": [names.get(str(d), str(d)) for d in to_delete]}
             state["dryFingerprint"] = fp                       # damit nicht bei jedem Sync-Lauf erneut angemeldet wird
             state["dryAt"] = now.isoformat(timespec="seconds")
             summary["state"] = state

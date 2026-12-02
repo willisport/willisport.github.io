@@ -70,6 +70,30 @@ class PlanChanges(unittest.TestCase):
         self.assertEqual(delete, ["mine"])                 # "manual" bleibt, weil nicht von uns
 
 
+class LegacyShifts(unittest.TestCase):
+    def ev_t(self, date, hhmm, eid, title):
+        e = ev(date, hhmm, eid)
+        e["title"] = title
+        return e
+
+    def test_old_shift_entries_are_replaced_but_family_events_stay(self):
+        wanted = tt.wanted_events(INPUTS, NOW)            # Plan: 07.12. 15:00-21:00, 14.12. Seminar
+        existing = [
+            self.ev_t("2026-12-07", "08:00", "old", "Willi (08:00-14:00)"),         # alter Schichteintrag, Plan kennt ihn nicht mehr
+            self.ev_t("2026-12-07", "08:00", "fam", "Fäden ziehen"),                  # Familie/Termin: nie anfassen
+            self.ev_t("2026-12-07", "15:00", "ok", "Willi (15:00-21:00)"),          # steht noch im Plan
+            self.ev_t("2026-11-30", "07:00", "past", "Willi (07:00-13:00)"),        # Vergangenheit: nie anfassen
+            self.ev_t("2027-02-01", "08:00", "future", "Willi (08:00-14:00)"),      # hinter dem bekannten Plan: nie anfassen
+        ]
+        create, delete = tt.plan_changes(wanted, existing, {}, "2026-12-02", "2026-12-14")
+        self.assertEqual(delete, ["old"])
+        self.assertEqual([c["key"] for c in create], ["2026-12-14|09:00"])
+
+    def test_without_known_plan_range_nothing_legacy_is_deleted(self):
+        existing = [self.ev_t("2026-12-07", "08:00", "old", "Willi (08:00-14:00)")]
+        self.assertEqual(tt.plan_changes([], existing, {}, "2026-12-02", None)[1], [])
+
+
 class Run(unittest.TestCase):
     def test_creates_missing_and_remembers_ids(self):
         api = FakeApi([ev("2026-12-07", "15:00", "m1")])
