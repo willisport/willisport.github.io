@@ -1,9 +1,9 @@
 {
  "items": {
-  "2026-12-08|Rad Zone 2": {
+  "2026-12-07|Rad Zone 2": {
    "hash": "33122b6dc73f",
-   "scheduleId": 1855941762,
-   "workoutId": 1776959577
+   "scheduleId": 1860332391,
+   "workoutId": 1781307802
   },
   "2026-12-09|Rad Zone 2": {
    "hash": "33122b6dc73f",
@@ -19,6 +19,11 @@
    "hash": "33122b6dc73f",
    "scheduleId": 1855941770,
    "workoutId": 1776959586
+  },
+  "2026-12-12|Rad Zone 2": {
+   "hash": "51957a07100f",
+   "scheduleId": 1860332396,
+   "workoutId": 1781307809
   },
   "2026-12-13|Rad Zone 2": {
    "hash": "33122b6dc73f",
@@ -60,15 +65,15 @@
    "scheduleId": 1856823390,
    "workoutId": 1777817299
   },
-  "2026-12-22|Rad Zone 2": {
-   "hash": "cb8cf24e1e94",
-   "scheduleId": 1858620880,
-   "workoutId": 1779590408
+  "2026-12-22|Zone-2-Lauf": {
+   "hash": "fd91719e4435",
+   "scheduleId": 1860332398,
+   "workoutId": 1781307810
   },
-  "2026-12-23|Zone-2-Lauf": {
-   "hash": "757d49ea3991",
-   "scheduleId": 1859663349,
-   "workoutId": 1780632678
+  "2026-12-23|Rad Zone 2": {
+   "hash": "cb8cf24e1e94",
+   "scheduleId": 1860332399,
+   "workoutId": 1781307814
   }
  }
 }
