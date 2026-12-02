@@ -1137,7 +1137,7 @@ class AllrounderPlanner(pl.Planner):
             for i in range(n):
                 if (ctxs[i].kind == "krank" and not ctxs[i].rest) or "race" in roles[i]:
                     continue
-                commit(i, mk_unit("Mobility Beine (12 min)", "core", "bonus", f"{mb.get('detail') or '12 min Dehnen und Mobility'} · abends, am besten kurz vor dem Schlafen",
+                commit(i, mk_unit("Mobility Beine (12 min)", "core", "bonus", f"{mb.get('detail') or '12 min Dehnen und Mobility'} · morgens direkt nach dem Aufstehen, bevor der Tag losgeht",
                                   mdur, exercises=exercises_for(lib, "mobilityLegs"),
                                   matchHint={"activityTypes": ["yoga", "flexibility", "stretching", "other", "cardio"]}), None, mdur)
 

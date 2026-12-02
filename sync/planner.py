@@ -1519,7 +1519,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
             focus += "WETTKAMPFTAG"
         elif ctx.kind == "krank" and ctx.rest:
             units = [u for u in units if u["name"].startswith("Mobility Beine")]          # Hybrid: nur die Abend-Mobility bleibt
-            focus += "Ruhetag – Erholung, kein Training" + (" (nur Mobility am Abend)" if units else "")
+            focus += "Ruhetag – Erholung, kein Training" + (" (nur Mobility direkt nach dem Aufstehen)" if units else "")
         elif ctx.kind == "krank":
             focus += "Krank – Training pausiert"
             if ctx.date == today:
