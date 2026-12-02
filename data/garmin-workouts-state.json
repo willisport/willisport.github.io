@@ -79,6 +79,16 @@
    "hash": "757d49ea3991",
    "scheduleId": 1860361282,
    "workoutId": 1781337331
+  },
+  "2026-12-24|Rad Zone 2": {
+   "hash": "cb8cf24e1e94",
+   "scheduleId": 1860421743,
+   "workoutId": 1781398558
+  },
+  "2026-12-24|Stairmaster (15 min)": {
+   "hash": "c686ddab4501",
+   "scheduleId": 1860421744,
+   "workoutId": 1781398561
   }
  }
 }
