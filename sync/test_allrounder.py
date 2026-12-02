@@ -837,6 +837,24 @@ class HybridMode(unittest.TestCase):
         rest = [wd for wd in WD if "Ruhetag" in w["days"][wd]["focus"]]
         self.assertEqual(rest, ["Dienstag"])
 
+    def test_never_more_than_seven_training_days_in_a_row(self):
+        # Spaetschichten im Wechsel Montag / Sonntag wuerden die freien Tage 13 Tage auseinanderlegen
+        shifts = {}
+        for k in range(8):
+            monday = date(2026, 12, 7) + timedelta(days=7 * k)
+            wd = 0 if k % 2 == 0 else 6
+            shifts[pl.iso(monday + timedelta(days=wd))] = [{"start": "16:00", "end": "22:00"}]
+        raw = {"settings": dict(self.RAW["settings"]), "shifts": shifts}
+        weeks = plan(raw, start=date(2026, 12, 7), weeks=8)
+        free = []
+        for mk in sorted(weeks):
+            for i, wd in enumerate(WD):
+                if "Ruhetag" in weeks[mk]["days"][wd]["focus"]:
+                    free.append(date.fromisoformat(mk) + timedelta(days=i))
+        self.assertEqual(len(free), 8)
+        for a, b in zip(free, free[1:]):
+            self.assertLessEqual((b - a).days, 8, (a, b))
+
     def test_one_rest_day_every_week(self):
         for monday in self.MONDAYS:
             w = self.week(monday)

@@ -1423,8 +1423,9 @@ def short_label(unit: dict) -> str:
             "Arme/Schultern": "Arme/Schultern", "Core (zu Hause)": "Core", "Core (Studio)": "Core"}.get(n, n)
 
 
-def pick_rest_day(ctxs):
-    """Hybrid (restAuto): ein freier Tag pro Woche, bevorzugt ein Spaetschicht-Tag (ausschlafen, entspannt zur Schicht), dann ein Seminartag, sonst Sonntag."""
+def pick_rest_day(ctxs, prev_rest=None):
+    """Hybrid (restAuto): ein freier Tag pro Woche, bevorzugt ein Spaetschicht-Tag (ausschlafen, entspannt zur Schicht), dann ein Seminartag, sonst Sonntag.
+    prev_rest = Wochentag-Index des freien Tages der Vorwoche: der freie Tag darf hoechstens einen Tag spaeter liegen (sonst mehr als 7 Trainingstage in Folge)."""
     best = None
     for i, c in enumerate(ctxs):
         if c.kind in ("krank", "urlaub"):
@@ -1438,6 +1439,8 @@ def pick_rest_day(ctxs):
             sc += 3
         if i == 6:
             sc += 3
+        if prev_rest is not None and i > prev_rest + 1:
+            sc -= 100 * (i - prev_rest - 1)          # nie mehr als 7 Trainingstage hintereinander
         if best is None or sc > best[0]:
             best = (sc, i)
     if best is not None:
@@ -1457,7 +1460,10 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
     ctxs = build_day_contexts(monday, inputs, today)
     _st = inputs["settings"]
     if _st.get("hybridFrom") and _st.get("restAuto") and iso(monday) >= str(_st["hybridFrom"]) and not any(c.rest for c in ctxs):
-        pick_rest_day(ctxs)
+        pick_rest_day(ctxs, (carry or {}).get("rest_wd"))
+    if carry is not None:
+        _rest_idx = [i for i, c in enumerate(ctxs) if c.rest]
+        carry["rest_wd"] = _rest_idx[-1] if _rest_idx else None
     if inputs["settings"].get("planMode", "allrounder") == "allrounder":
         import planner_allrounder
         planner = planner_allrounder.AllrounderPlanner(inputs, lib)
