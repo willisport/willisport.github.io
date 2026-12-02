@@ -135,6 +135,9 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
     if fp == state.get("fingerprint"):
         summary["skipped"] = "Plan unveraendert"
         return summary
+    if dry_run and state.get("dryFingerprint") == fp:
+        summary["skipped"] = "Probelauf fuer diesen Plan schon gemacht"
+        return summary
     if state.get("failedFingerprint") == fp and state.get("failedAt"):
         try:
             if now - datetime.fromisoformat(state["failedAt"]) < timedelta(hours=RETRY_AFTER_HOURS):
@@ -156,6 +159,9 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
             summary["created"], summary["deleted"] = len(to_create), len(to_delete)
             summary["skipped"] = "Probelauf"
             summary["plan"] = {"create": [w["key"] + " " + w["title"] for w in to_create], "delete": to_delete}
+            state["dryFingerprint"] = fp                       # damit nicht bei jedem Sync-Lauf erneut angemeldet wird
+            state["dryAt"] = now.isoformat(timespec="seconds")
+            summary["state"] = state
             return summary
         for w in to_create:
             resp = api._create_event(CALENDAR_ID, {
@@ -204,8 +210,7 @@ def main() -> int:
         print(f"TimeTree: uebersprungen ({result['skipped']})")
     else:
         print(f"TimeTree: {result['created']} angelegt, {result['deleted']} entfernt" + (f" · {result.get('plan')}" if result.get("plan") else ""))
-    if not dry:
-        save_state(dek, result["state"])
+    save_state(dek, result["state"])
     return 0
 
 

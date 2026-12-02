@@ -109,11 +109,16 @@ class Run(unittest.TestCase):
         self.assertEqual(api.deleted, ["mine"])
         self.assertEqual(out["state"]["created"], {})
 
-    def test_dry_run_changes_nothing(self):
+    def test_dry_run_changes_nothing_and_is_not_repeated(self):
         api = FakeApi()
         out = tt.run(ENV, NOW, INPUTS, {}, lambda: api, dry_run=True)
         self.assertEqual(api.created, [])
         self.assertEqual(out["created"], 2)
+        self.assertNotIn("fingerprint", out["state"])          # echter Stand bleibt leer
+        again = tt.run(ENV, NOW, INPUTS, out["state"], lambda: FakeApi(fail=True), dry_run=True)
+        self.assertIn("schon gemacht", again["skipped"])
+        live = tt.run(ENV, NOW, INPUTS, out["state"], lambda: api)       # live laeuft trotz Probelauf
+        self.assertEqual(live["created"], 2)
 
 
 if __name__ == "__main__":
