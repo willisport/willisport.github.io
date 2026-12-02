@@ -147,31 +147,73 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-tab]")) setTimeout(scheduleScan, 60); });
 
-  /* ------------------------------------------------------------ Seitenwechsel: Lichtwelle + Karten gleiten nacheinander ein */
+  /* ------------------------------------------------------------ Seitenwechsel: zehn Varianten zur Auswahl */
 
-  function tabEffect(tab, btn) {
-    if (reduceMotion || !on("tabfx")) return;
+  const TAB_VARIANTS = [
+    { id: "wave", name: "Lichtwelle", hint: "Welle vom Menüpunkt, Karten gleiten ein" },
+    { id: "cascade", name: "Kaskade", hint: "Karten gleiten nacheinander hoch" },
+    { id: "focus", name: "Fokus", hint: "Unscharf zu scharf, wie ein Kamerafokus" },
+    { id: "slide", name: "Schieber", hint: "Seite schiebt sich seitlich herein" },
+    { id: "glass", name: "Glas-Wisch", hint: "Eine Milchglas-Scheibe fährt darüber" },
+    { id: "sparkle", name: "Funkeln", hint: "Karten blitzen zufällig nacheinander auf" },
+    { id: "flip", name: "Kippen", hint: "Karten klappen in 3D nach vorn" },
+    { id: "neon", name: "Neon-Rahmen", hint: "Rahmen leuchten nacheinander auf" },
+    { id: "diagonal", name: "Diagonal", hint: "Diagonaler Wisch von oben links" },
+    { id: "glitch", name: "Glitch", hint: "Kurzes digitales Flackern" },
+  ];
+  let lastTabIdx = -1;
+  const tabOrder = () => [...document.querySelectorAll(".sidenav [data-tab]")].map(b => b.dataset.tab);
+
+  function pickVariant(forced) {
+    let v = forced || (window.FX && window.FX.get("tabfxv")) || "wave";
+    if (v === "random") v = TAB_VARIANTS[Math.floor(Math.random() * TAB_VARIANTS.length)].id;
+    return TAB_VARIANTS.some(x => x.id === v) ? v : "wave";
+  }
+
+  /** Spielt den Seitenwechsel-Effekt fuer das gerade offene Panel ab (auch fuer die Vorschau im Zahnrad). */
+  function playTabEffect(tab, btn, forcedVariant, force) {
+    if (reduceMotion) return;
+    if (!force && !on("tabfx")) return;
     const panel = document.getElementById("tab-" + tab);
     if (!panel) return;
-    panel.querySelectorAll(".page-head, .card, .day-col").forEach((el, i) => el.style.setProperty("--fi", Math.min(i, 14)));
-    panel.classList.remove("fx-in");
+    const v = pickVariant(forcedVariant);
+    const idx = tabOrder().indexOf(tab);
+    const dir = lastTabIdx >= 0 && idx >= 0 && idx < lastTabIdx ? -1 : 1;
+    if (idx >= 0) lastTabIdx = idx;
+    panel.querySelectorAll(".page-head, .card, .day-col").forEach((el, i) => {
+      el.style.setProperty("--fi", Math.min(i, 14));
+      el.style.setProperty("--fr", Math.round(Math.random() * 420));
+    });
+    panel.style.setProperty("--dir", dir);
+    panel.className = panel.className.replace(/\bfxv-\w+\b/g, "").replace(/\bfx-in\b/g, "").replace(/\s+/g, " ").trim();
     void panel.offsetWidth;
-    panel.classList.add("fx-in");
-    setTimeout(() => panel.classList.remove("fx-in"), 1400);
-    if (btn && btn.getBoundingClientRect) {
-      const r = btn.getBoundingClientRect();
-      const wave = document.createElement("div");
-      wave.className = "fx-wave";
-      wave.style.setProperty("--wx", `${Math.round(r.left + r.width / 2)}px`);
-      wave.style.setProperty("--wy", `${Math.round(r.top + r.height / 2)}px`);
-      document.body.appendChild(wave);
-      setTimeout(() => wave.remove(), 1000);
+    panel.classList.add("fx-in", "fxv-" + v);
+    setTimeout(() => panel.classList.remove("fx-in", "fxv-" + v), 1500);
+    const spawn = (cls, style, ms) => {
+      const el = document.createElement("div");
+      el.className = cls;
+      Object.entries(style || {}).forEach(([k, val]) => el.style.setProperty(k, val));
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), ms);
+    };
+    if (v === "wave") {
+      const r = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : { left: 100, top: 100, width: 0, height: 0 };
+      spawn("fx-wave", { "--wx": `${Math.round(r.left + r.width / 2)}px`, "--wy": `${Math.round(r.top + r.height / 2)}px` }, 1000);
     }
+    if (v === "glass") spawn("fx-glass", {}, 1000);
   }
   document.addEventListener("click", (e) => {
     const btn = e.target.closest ? e.target.closest("[data-tab]") : null;
-    if (btn && btn.dataset.tab) tabEffect(btn.dataset.tab, btn);
+    if (btn && btn.dataset.tab) playTabEffect(btn.dataset.tab, btn);
   });
+  (function initTabIdx() { const a = document.querySelector(".sidenav [data-tab].is-active"); if (a) lastTabIdx = tabOrder().indexOf(a.dataset.tab); })();
+  window.FXTAB = {
+    variants: TAB_VARIANTS,
+    preview(variantId) {
+      const panel = document.querySelector(".tab-panel.is-active");
+      if (panel) playTabEffect(panel.id.replace(/^tab-/, ""), document.querySelector(".sidenav .nav-item.is-active"), variantId, true);
+    },
+  };
 
   /* ------------------------------------------------------------ Pfeiltasten */
 

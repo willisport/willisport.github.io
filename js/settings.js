@@ -8,12 +8,11 @@
   "use strict";
 
   const KEY = "willi_fx_v1";
-  const DEFAULTS = { glow: "strong", aurora: true, hover: true, tabfx: true, countup: true, charts: true, cards: true, arrows: true };
+  const DEFAULTS = { glow: "strong", aurora: true, hover: true, tabfx: true, tabfxv: "wave", countup: true, charts: true, cards: true, arrows: true };
 
   const ITEMS = [
     { key: "aurora", label: "Farbwolken im Hintergrund", hint: "Weiche, langsam wandernde Farben hinter den Karten." },
     { key: "hover", label: "Hover-Fenster", hint: "Mit der Maus über eine Einheit fahren zeigt Details, ohne zu klicken (nur am PC)." },
-    { key: "tabfx", label: "Effekt beim Seitenwechsel", hint: "Eine Lichtwelle breitet sich vom Menüpunkt aus, und die Karten gleiten nacheinander ein." },
     { key: "countup", label: "Zahlen zählen hoch", hint: "Große Zahlen laufen beim Öffnen kurz hoch." },
     { key: "charts", label: "Diagramm-Animationen", hint: "Ringe und Balken zeichnen sich beim Öffnen." },
     { key: "cards", label: "Heutiger Tag pulsiert", hint: "Der heutige Tag in der Wochenansicht leuchtet sanft im Takt." },
@@ -30,6 +29,7 @@
     c.toggle("fx-glow-light", state.glow === "light");
     c.toggle("fx-glow-off", state.glow === "off");
     ITEMS.forEach(i => c.toggle("fx-no-" + i.key, !state[i.key]));
+    c.toggle("fx-no-tabfx", !state.tabfx);
   }
 
   const FX = {
@@ -57,6 +57,14 @@
           <div><div class="fxs-label">Glanz</div><div class="fxs-hint">Leuchtende Ränder, Linien und Balken. „Aus“ schaltet alle Glanz-Effekte ab.</div></div>
           <div class="fxs-segs">${seg("strong", "Stark")}${seg("light", "Leicht")}${seg("off", "Aus")}</div>
         </div>
+        <div class="fxs-row fxs-col">
+          <div><div class="fxs-label">Effekt beim Seitenwechsel</div><div class="fxs-hint">Antippen zeigt den Effekt sofort. „Zufällig“ nimmt bei jedem Wechsel einen anderen.</div></div>
+          <div class="fxs-variants">
+            ${(window.FXTAB ? window.FXTAB.variants : []).map(v => `<button type="button" class="fxs-var ${state.tabfx && state.tabfxv === v.id ? "is-on" : ""}" data-fx-var="${v.id}" title="${esc(v.hint)}"><b>${esc(v.name)}</b><span>${esc(v.hint)}</span></button>`).join("")}
+            <button type="button" class="fxs-var ${state.tabfx && state.tabfxv === "random" ? "is-on" : ""}" data-fx-var="random"><b>Zufällig</b><span>jedes Mal ein anderer</span></button>
+            <button type="button" class="fxs-var ${!state.tabfx ? "is-on" : ""}" data-fx-var="off"><b>Aus</b><span>kein Effekt</span></button>
+          </div>
+        </div>
         ${ITEMS.map(i => `
         <div class="fxs-row">
           <div><div class="fxs-label">${esc(i.label)}</div><div class="fxs-hint">${esc(i.hint)}</div></div>
@@ -67,6 +75,13 @@
   }
 
   let overlay = null;
+  /** Fenster kurz ausblenden, damit man den Effekt dahinter sieht, dann wieder zeigen. */
+  function peek(play) {
+    if (!overlay) return;
+    overlay.classList.add("is-peek");
+    setTimeout(play, 120);
+    setTimeout(() => overlay && overlay.classList.remove("is-peek"), 1700);
+  }
   function open() {
     if (!overlay) {
       overlay = document.createElement("div");
@@ -75,6 +90,14 @@
       document.body.appendChild(overlay);
       overlay.addEventListener("click", (e) => {
         if (e.target === overlay || e.target.closest("[data-fx-close]")) { close(); return; }
+        const vr = e.target.closest("[data-fx-var]");
+        if (vr) {
+          const id = vr.dataset.fxVar;
+          if (id === "off") { FX.set("tabfx", false); render(); return; }
+          FX.set("tabfx", true); FX.set("tabfxv", id); render();
+          peek(() => { if (window.FXTAB) window.FXTAB.preview(id === "random" ? undefined : id); });
+          return;
+        }
         const g = e.target.closest("[data-fx-glow]");
         if (g) { FX.set("glow", g.dataset.fxGlow); render(); return; }
         if (e.target.closest("[data-fx-reset]")) { FX.reset(); render(); }
