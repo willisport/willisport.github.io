@@ -57,7 +57,7 @@ jobs:
         env:
           TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
           TIMETREE_PASSWORD: ${{ secrets.TIMETREE_PASSWORD }}
-          TIMETREE_DRY: "1"            # Probelauf: liest nur und zeigt im Protokoll, was er eintragen wuerde. Auf "0" setzen = live.
+          TIMETREE_DRY: "0"            # "1" = Probelauf (liest nur und zeigt im Protokoll, was er eintragen wuerde), "0" = live
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: python timetree_sync.py
 
