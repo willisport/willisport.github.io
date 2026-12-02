@@ -37,3 +37,14 @@
 @media (max-width: 640px) { .sz-dot span { display: none; } .sz-track-wrap { padding: 18px 6px 18px; margin: 0 8px; } .sz-dot { top: 18px; } }
 html.fx-no-charts .sz-fill, html.fx-no-cards .sz-now { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sz-fill, .sz-now { animation: none !important; } }
+
+/* Ernaehrung heute (Heute-Tab) */
+.tn-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.tn-ring { flex-shrink: 0; }
+.tn-list { flex: 1; min-width: 170px; display: grid; gap: 10px; }
+.tn-row { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-dim); }
+.tn-row i { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 10px currentColor; flex-shrink: 0; }
+.tn-row span { flex: 1; }
+.tn-row b { font-family: var(--font-display); font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.tn-next { margin-top: 14px; font-size: 13.5px; color: var(--text-dim); border-top: 1px solid var(--border-soft); padding-top: 12px; }
+.tn-next b { color: var(--text); }

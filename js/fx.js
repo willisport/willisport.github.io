@@ -147,31 +147,31 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-tab]")) setTimeout(scheduleScan, 60); });
 
-  /* ------------------------------------------------------------ Seitenwechsel: Laser + "Scan"-Einblendung */
+  /* ------------------------------------------------------------ Seitenwechsel: Lichtwelle + Karten gleiten nacheinander ein */
 
-  let lastTabIdx = -1;
-  function tabOrder() { return [...document.querySelectorAll(".sidenav [data-tab]")].map(b => b.dataset.tab); }
-  function tabEffect(tab) {
-    const order = tabOrder(), idx = order.indexOf(tab);
-    const up = lastTabIdx >= 0 && idx >= 0 && idx < lastTabIdx;
-    if (idx >= 0) lastTabIdx = idx;
+  function tabEffect(tab, btn) {
     if (reduceMotion || !on("tabfx")) return;
     const panel = document.getElementById("tab-" + tab);
     if (!panel) return;
-    panel.classList.remove("fx-scan", "fx-scan-up");
+    panel.querySelectorAll(".page-head, .card, .day-col").forEach((el, i) => el.style.setProperty("--fi", Math.min(i, 14)));
+    panel.classList.remove("fx-in");
     void panel.offsetWidth;
-    panel.classList.add(up ? "fx-scan-up" : "fx-scan");
-    setTimeout(() => panel.classList.remove("fx-scan", "fx-scan-up"), 900);
-    const laser = document.createElement("div");
-    laser.className = "fx-laser" + (up ? " is-up" : "");
-    document.body.appendChild(laser);
-    setTimeout(() => laser.remove(), 900);
+    panel.classList.add("fx-in");
+    setTimeout(() => panel.classList.remove("fx-in"), 1400);
+    if (btn && btn.getBoundingClientRect) {
+      const r = btn.getBoundingClientRect();
+      const wave = document.createElement("div");
+      wave.className = "fx-wave";
+      wave.style.setProperty("--wx", `${Math.round(r.left + r.width / 2)}px`);
+      wave.style.setProperty("--wy", `${Math.round(r.top + r.height / 2)}px`);
+      document.body.appendChild(wave);
+      setTimeout(() => wave.remove(), 1000);
+    }
   }
   document.addEventListener("click", (e) => {
     const btn = e.target.closest ? e.target.closest("[data-tab]") : null;
-    if (btn && btn.dataset.tab) tabEffect(btn.dataset.tab);
+    if (btn && btn.dataset.tab) tabEffect(btn.dataset.tab, btn);
   });
-  (function initTabIdx() { const a = document.querySelector(".sidenav [data-tab].is-active"); if (a) lastTabIdx = tabOrder().indexOf(a.dataset.tab); })();
 
   /* ------------------------------------------------------------ Pfeiltasten */
 

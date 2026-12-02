@@ -266,3 +266,36 @@ function bindErnaehrung(data) {
     });
   });
 }
+
+
+/** Kompakte Ernährungs-Karte für den Heute-Tab: Tagesziel, Makros und die nächste Mahlzeit. */
+function todayNutritionCardHtml(data) {
+  try {
+    const st = nutSettings();
+    const units = (data.today && data.today.units) || [];
+    const c = nutCompute(units, st);
+    const slots = typeof nutSlots === "function" ? nutSlots(units, c) : [];
+    const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+    const next = slots.find(s => s.min >= nowMin - 20) || null;
+    const ring = typeof fxDonutSVG === "function" ? fxDonutSVG([
+      { label: "Kohlenhydrate", value: c.carbs * 4, color: "var(--c-rad)", text: c.carbs + " g" },
+      { label: "Eiweiß", value: c.protein * 4, color: "var(--c-kraft)", text: c.protein + " g" },
+      { label: "Fett", value: c.fat * 9, color: "var(--c-core)", text: c.fat + " g" },
+    ], { size: 118, stroke: 13, big: c.kcal.toLocaleString("de-DE"), small: "kcal", label: "Ernährung heute" }) : "";
+    const row = (label, g, color) => `<div class="tn-row"><i style="background:${color}"></i><span>${label}</span><b>${g} g</b></div>`;
+    const tag = next && next.tag === "pre" ? " · vor der Einheit" : next && next.tag === "post" ? " · nach der Einheit" : "";
+    return `
+        <div class="card">
+          <div class="card-head"><span class="card-title">Ernährung heute</span><span class="card-note">Richtwert · Details im Tab „Ernährung“</span></div>
+          <div class="tn-wrap">
+            <div class="tn-ring">${ring}</div>
+            <div class="tn-list">
+              ${row("Kohlenhydrate", c.carbs, "var(--c-rad)")}
+              ${row("Eiweiß", c.protein, "var(--c-kraft)")}
+              ${row("Fett", c.fat, "var(--c-core)")}
+            </div>
+          </div>
+          ${next ? `<div class="tn-next">Als Nächstes: <b>${escapeHtml(next.name)}</b> ca. ${next.time} Uhr${escapeHtml(tag)} · ${next.carbs} g Kohlenhydrate, ${next.protein} g Eiweiß</div>` : '<div class="tn-next">Heute sind alle Mahlzeiten durch.</div>'}
+        </div>`;
+  } catch (e) { console.error("Ernährung heute:", e); return ""; }
+}

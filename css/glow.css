@@ -141,19 +141,12 @@ body::before {
 .hovercard .uacc-why { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .hc-hint { margin-top: 8px; font-size: 11px; color: var(--muted); }
 
-/* Eintritts-Animation der Karten */
-@keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.tab-panel.is-active .stack > .card { animation: riseIn .35s ease both; }
-.tab-panel.is-active .stack > .card:nth-child(2) { animation-delay: .04s; }
-.tab-panel.is-active .stack > .card:nth-child(3) { animation-delay: .08s; }
-.tab-panel.is-active .stack > .card:nth-child(4) { animation-delay: .12s; }
-
 @media (max-width: 960px) {
   body::before { animation: none; }
   .card, .day-col { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .hovercard { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body::before, .page-title, .bar-fill::after, .day-col.is-today, .tab-panel.is-active .stack > .card { animation: none !important; }
+  body::before, .page-title, .bar-fill::after, .day-col.is-today { animation: none !important; }
   .page-title { background-position: 40% 0; }
 }

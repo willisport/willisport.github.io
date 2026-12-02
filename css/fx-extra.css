@@ -14,20 +14,19 @@
 }
 @keyframes headLaser { from { background-position: 220% 0; } to { background-position: -220% 0; } }
 
-/* ---------- Seitenwechsel: Laser faehrt ueber den Bildschirm, Inhalt "scannt" sich ein ---------- */
-.fx-laser {
-  position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 8500; pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, #64d2ff 22%, #ffffff 50%, #bf5af2 78%, transparent 100%);
-  box-shadow: 0 0 18px 5px rgba(100, 210, 255, .75), 0 0 46px 10px rgba(191, 90, 242, .4);
-  animation: laserDown .62s cubic-bezier(.3, .7, .2, 1) both;
+/* ---------- Seitenwechsel: Lichtwelle vom Menuepunkt aus, Karten gleiten nacheinander ein ---------- */
+.fx-wave {
+  position: fixed; left: var(--wx); top: var(--wy); width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  pointer-events: none; z-index: 8500;
+  background: radial-gradient(circle, rgba(130, 220, 255, .55) 0%, rgba(10, 132, 255, .28) 38%, rgba(191, 90, 242, .10) 62%, transparent 72%);
+  animation: waveOut .9s cubic-bezier(.2, .7, .2, 1) both;
 }
-.fx-laser.is-up { top: auto; bottom: 0; animation-name: laserUp; }
-@keyframes laserDown { 0% { transform: translateY(0); opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateY(100vh); opacity: 0; } }
-@keyframes laserUp   { 0% { transform: translateY(0); opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateY(-100vh); opacity: 0; } }
-.tab-panel.fx-scan { animation: scanIn .62s cubic-bezier(.3, .7, .2, 1) both; }
-.tab-panel.fx-scan-up { animation: scanInUp .62s cubic-bezier(.3, .7, .2, 1) both; }
-@keyframes scanIn   { from { clip-path: inset(0 0 100% 0); filter: brightness(1.7) saturate(1.4); } to { clip-path: inset(0 0 0 0); filter: none; } }
-@keyframes scanInUp { from { clip-path: inset(100% 0 0 0); filter: brightness(1.7) saturate(1.4); } to { clip-path: inset(0 0 0 0); filter: none; } }
+@keyframes waveOut { from { transform: scale(1); opacity: .95; } to { transform: scale(240); opacity: 0; } }
+.tab-panel.fx-in .page-head, .tab-panel.fx-in .card, .tab-panel.fx-in .day-col {
+  animation: cascadeIn .6s cubic-bezier(.2, .8, .2, 1) both;
+  animation-delay: calc(var(--fi, 0) * 45ms);
+}
+@keyframes cascadeIn { from { opacity: 0; transform: translateY(18px) scale(.985); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
 
 /* ---------- Diagramme ---------- */
 .fx-donut { display: block; overflow: visible; }
@@ -86,9 +85,9 @@ body.fxs-lock { overflow: hidden; }
 
 /* ---------- Schalter aus den Einstellungen ---------- */
 html.fx-no-aurora body::before { display: none; }
-html.fx-no-cards .tab-panel.is-active .stack > .card, html.fx-no-cards .day-col.is-today { animation: none; }
+html.fx-no-cards .day-col.is-today { animation: none; }
 html.fx-no-charts .fx-donut-seg, html.fx-no-charts .fx-daybar-fill, html.fx-no-charts .bar-fill::after { animation: none; }
-html.fx-no-tabfx .fx-laser { display: none; }
+html.fx-no-tabfx .fx-wave { display: none; }
 
 /* Glanz: leicht */
 html.fx-glow-light body::before { opacity: .5; }
@@ -107,7 +106,7 @@ html.fx-glow-light .nav-item.is-active, html.fx-glow-light .bn-item.is-active { 
 
 /* Glanz: aus */
 html.fx-glow-off body::before, html.fx-glow-off .card::before, html.fx-glow-off .day-col::before,
-html.fx-glow-off .page-head::after, html.fx-glow-off .bar-fill::after, html.fx-glow-off .btn-small::after, html.fx-glow-off .fx-laser { display: none; }
+html.fx-glow-off .page-head::after, html.fx-glow-off .bar-fill::after, html.fx-glow-off .btn-small::after, html.fx-glow-off .fx-wave { display: none; }
 html.fx-glow-off .card, html.fx-glow-off .day-col { background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.fx-glow-off .card:hover { box-shadow: var(--shadow-card); }
 html.fx-glow-off .chart-line, html.fx-glow-off .chart-dot, html.fx-glow-off .chart-svg rect[fill], html.fx-glow-off .fx-donut-seg,
@@ -123,5 +122,5 @@ html.fx-glow-off .hovercard { box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 
 @media (max-width: 960px) { .page-head::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .page-head::after, .fx-donut-seg, .fx-daybar-fill, .fx-laser, .tab-panel.fx-scan, .tab-panel.fx-scan-up { animation: none !important; }
+  .page-head::after, .fx-donut-seg, .fx-daybar-fill, .fx-wave, .tab-panel.fx-in .page-head, .tab-panel.fx-in .card, .tab-panel.fx-in .day-col { animation: none !important; }
 }

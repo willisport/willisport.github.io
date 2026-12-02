@@ -910,7 +910,6 @@ function renderHeute(data) {
         ${t.units.length ? `<div class="unit-list">${unitsHtml}</div>` : '<div class="card-note">Heute steht kein Training an.</div>'}
       </div>
 
-      ${raceCountdownHtml(data)}
       <div class="card" id="heute-agenda-card">${renderHeuteAgendaBody(data)}</div>
 
       <div class="grid grid-2">
@@ -947,14 +946,7 @@ function renderHeute(data) {
       </div>
 
       <div class="grid grid-2">
-        <div class="card">
-          <div class="card-head"><span class="card-title">Wochenfortschritt</span><span class="card-note">Details im Tab „Woche“</span></div>
-          <div class="stack" style="gap:12px;">
-            ${progressBar({ name: "Lauf", value: data.week.actuals.runVolumeKm, target: data.week.targets.runVolumeKm, unit: " km", decimals: 1 })}
-            ${progressBar({ name: "Rad", value: data.week.actuals.bikeVolumeKm, target: data.week.targets.bikeVolumeKm, unit: " km", decimals: 1 })}
-            ${progressBar({ name: "Zeit", value: data.week.actuals.timeMin, target: data.week.targets.timeMin, unit: " min" })}
-          </div>
-        </div>
+        ${typeof todayNutritionCardHtml === "function" ? todayNutritionCardHtml(data) : ""}
 
         <div class="card">
           <div class="card-head"><span class="card-title">Körperwerte</span></div>
@@ -977,10 +969,6 @@ function renderHeute(data) {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><span class="card-title">Wochenübersicht</span><span class="card-note">Alle Einheiten dieser Woche</span></div>
-        <div class="week-grid">${buildWeekOverview(data)}</div>
-      </div>
     </div>`;
 
   const noteEl = document.getElementById("daily-note");
@@ -1046,7 +1034,7 @@ function renderWoche(data) {
     </div>
 
     <div class="stack">
-      ${typeof planCommandCardHtml === "function" ? planCommandCardHtml() : ""}
+      ${raceCountdownHtml(data)}
       <div class="card">
         <div class="card-head"><span class="card-title">Wochenfortschritt im Detail</span></div>
         <div class="grid grid-2" style="gap:16px;">
@@ -1076,11 +1064,6 @@ function renderWoche(data) {
         <div class="card-head"><span class="card-title">Schritte diese Woche</span><span class="card-note">Ø ${Math.round(w.days.filter(d => d.steps != null).reduce((s, d) => s + d.steps, 0) / w.days.filter(d => d.steps != null).length).toLocaleString("de-DE")} / Tag</span></div>
         ${weeklyStepsHtml(w.days, data.performance?.weeks?.length > 1 ? data.performance.weeks[data.performance.weeks.length - 2].avgSteps : null)}
       </div>` : ""}
-
-      <div class="card accent-amber">
-        <div class="card-head"><span class="card-title">Selbststeuerung &amp; Fallback</span></div>
-        <ul class="coach-reasons">${selfCoachHtml}</ul>
-      </div>
 
       <div class="card">
         <div class="card-head"><span class="card-title">Trainingsplan – nächste Wochen</span><span class="card-note">Anklicken für Details · <span style="color:var(--amber);">•</span> Recovery · <span style="color:var(--sky-400);">•</span> Besonderheit</span></div>
@@ -1341,8 +1324,13 @@ function renderCoach(data) {
         <div class="card-note">Wegen deiner Rückmeldung „${escapeHtml(w.deloadReason || "")}" sind Lauf-/Rad-/Zeitziele diese Woche um 15% runtergesetzt. Tipp „Beine sind wieder gut" ins Feld unten, um das aufzuheben.</div>
       </div>` : ""}
 
+      ${typeof planCommandCardHtml === "function" ? planCommandCardHtml() : ""}
       ${canEdit() ? planStateCardHtml() : ""}
       ${typeof planRulesCardHtml === "function" ? planRulesCardHtml() : ""}
+      <div class="card accent-amber">
+        <div class="card-head"><span class="card-title">Selbststeuerung &amp; Fallback</span></div>
+        <ul class="coach-reasons">${(w.selfCoaching || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+      </div>
 
       ${planHintCardHtml(data)}
 

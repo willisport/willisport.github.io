@@ -200,11 +200,16 @@ function renderExtras(data) {
   try {
     const stack = document.querySelector("#tab-heute .stack");
     if (stack) {
-      ["checkin-card", "season-card"].forEach(id => { const old = document.getElementById(id); if (old) old.remove(); });
+      const old = document.getElementById("checkin-card"); if (old) old.remove();
       const anchor = stack.querySelector(".card.accent-teal");
-      const html = checkinCardHtml(data) + seasonCardHtml(data);
+      const html = checkinCardHtml(data);
       if (anchor) anchor.insertAdjacentHTML("afterend", html); else stack.insertAdjacentHTML("afterbegin", html);
       ckBind();
+    }
+    const woche = document.querySelector("#tab-woche .stack");
+    if (woche) {
+      const oldS = document.getElementById("season-card"); if (oldS) oldS.remove();
+      woche.insertAdjacentHTML("afterbegin", seasonCardHtml(data));
     }
     renderCheckinCoach(data);
     renderCheckinVerlauf(data);

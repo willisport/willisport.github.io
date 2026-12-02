@@ -13,10 +13,10 @@
   const ITEMS = [
     { key: "aurora", label: "Farbwolken im Hintergrund", hint: "Weiche, langsam wandernde Farben hinter den Karten." },
     { key: "hover", label: "Hover-Fenster", hint: "Mit der Maus über eine Einheit fahren zeigt Details, ohne zu klicken (nur am PC)." },
-    { key: "tabfx", label: "Laser-Effekt beim Seitenwechsel", hint: "Ein Lichtstrahl fährt über die Seite, wenn du zwischen Heute, Woche, Ernährung usw. wechselst." },
+    { key: "tabfx", label: "Effekt beim Seitenwechsel", hint: "Eine Lichtwelle breitet sich vom Menüpunkt aus, und die Karten gleiten nacheinander ein." },
     { key: "countup", label: "Zahlen zählen hoch", hint: "Große Zahlen laufen beim Öffnen kurz hoch." },
     { key: "charts", label: "Diagramm-Animationen", hint: "Ringe und Balken zeichnen sich beim Öffnen." },
-    { key: "cards", label: "Einblend-Animation der Karten", hint: "Karten gleiten beim Öffnen sanft ein, der heutige Tag pulsiert." },
+    { key: "cards", label: "Heutiger Tag pulsiert", hint: "Der heutige Tag in der Wochenansicht leuchtet sanft im Takt." },
     { key: "arrows", label: "Pfeiltasten zum Blättern", hint: "← → blättert in Woche und Ernährung durch die Wochen." },
   ];
 
