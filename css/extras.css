@@ -1,0 +1,39 @@
+/* Check-in und Saison-Zeitleiste */
+
+.ck-block { margin-bottom: 14px; }
+.ck-label { font-weight: 650; font-size: 13.5px; margin-bottom: 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.ck-knees { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 5px; }
+.ck-knee { border: 1px solid color-mix(in srgb, var(--kc) 40%, transparent); background: color-mix(in srgb, var(--kc) 10%, transparent); color: var(--text-dim); height: 40px; border-radius: 12px; font-weight: 700; font-size: 14px; cursor: pointer; transition: transform .1s ease, box-shadow .15s ease, background .15s ease; font-variant-numeric: tabular-nums; }
+.ck-knee:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 14px color-mix(in srgb, var(--kc) 55%, transparent); }
+.ck-knee.is-on { background: var(--kc); color: #06100a; border-color: var(--kc); box-shadow: 0 0 18px color-mix(in srgb, var(--kc) 70%, transparent); }
+.ck-knee:disabled, .ck-chip:disabled { opacity: .55; cursor: default; }
+.ck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ck-chip { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim); padding: 8px 14px; border-radius: 999px; font-weight: 650; font-size: 13px; cursor: pointer; transition: box-shadow .15s ease, background .15s ease; }
+.ck-chip:hover:not(:disabled) { box-shadow: 0 0 14px rgba(108, 182, 255, .35); }
+.ck-chip.is-on { background: linear-gradient(135deg, #0a84ff, #5e5ce6); color: #fff; border-color: transparent; box-shadow: 0 0 16px rgba(10, 132, 255, .5); }
+.ck-advice { margin: 4px 0 6px; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5; }
+.ck-ok { background: rgba(48, 209, 88, .12); color: #7fe9a0; }
+.ck-watch { background: rgba(255, 159, 10, .13); color: #ffc26b; }
+.ck-warn { background: rgba(255, 69, 58, .16); color: #ff9a92; box-shadow: 0 0 18px rgba(255, 69, 58, .25); }
+@media (max-width: 520px) { .ck-knees { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+.sz-track-wrap { position: relative; padding: 34px 6px 40px; margin: 0 64px 0 40px; }
+.sz-track { position: relative; height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); }
+.sz-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(90deg, #0a84ff, #64d2ff, #bf5af2); box-shadow: 0 0 14px rgba(100, 210, 255, .7); animation: szGrow 1s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left; }
+@keyframes szGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.sz-now { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(10, 132, 255, .35), 0 0 20px 4px rgba(100, 210, 255, .9); animation: szPulse 2.4s ease-in-out infinite; }
+@keyframes szPulse { 0%, 100% { box-shadow: 0 0 0 4px rgba(10, 132, 255, .35), 0 0 16px 3px rgba(100, 210, 255, .8); } 50% { box-shadow: 0 0 0 8px rgba(10, 132, 255, .15), 0 0 26px 6px rgba(100, 210, 255, 1); } }
+.sz-dot { position: absolute; top: 34px; width: 0; }
+.sz-dot i { position: absolute; left: -5px; top: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--mc); box-shadow: 0 0 12px var(--mc); }
+.sz-dot.is-past i { opacity: .45; box-shadow: none; }
+.sz-dot span { position: absolute; left: 0; transform: translateX(calc(-50% + var(--sh, 0px))); white-space: nowrap; font-size: 11px; font-weight: 650; color: var(--text-dim); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+#season-card { overflow: hidden; }
+.sz-dot span.sz-up { bottom: 14px; }
+.sz-dot span.sz-down { top: 14px; }
+.sz-next { font-size: 14px; margin: 2px 0 10px; }
+.sz-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.sz-list i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; box-shadow: 0 0 8px currentColor; }
+.sz-list b { color: var(--text); margin-right: 4px; }
+@media (max-width: 640px) { .sz-dot span { display: none; } .sz-track-wrap { padding: 18px 6px 18px; margin: 0 8px; } .sz-dot { top: 18px; } }
+html.fx-no-charts .sz-fill, html.fx-no-cards .sz-now { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sz-fill, .sz-now { animation: none !important; } }

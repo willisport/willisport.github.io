@@ -277,12 +277,33 @@ function weekHoursHtml(days, opts = {}) {
         <span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(mins[g.key]))}</span>
         <span class="stat-label"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${g.color}; margin-right:6px;"></span>${escapeHtml(g.key)}</span>
       </div>`).join("");
+  // Diagramme: Ring nach Art, Balken je Tag (nur Trainingszeit, ohne Mobility)
+  const todayIso = typeof isoToday === "function" ? isoToday() : "";
+  const dayVals = (days || []).map(d => ({
+    label: (d.weekday || "").slice(0, 2),
+    value: (d.units || []).reduce((s, u) => (unitHourGroup(u) && unitHourGroup(u) !== "Mobility" ? s + Number(u.plannedDurationMin || u.durationMin || 0) : s), 0),
+    today: d.date === todayIso,
+    color: "var(--sky-400)",
+  }));
+  const donut = typeof fxDonutSVG === "function"
+    ? fxDonutSVG(groups.map(g => ({ label: g.key, value: mins[g.key], color: g.color, text: fmtMin(mins[g.key]) })),
+        { size: 124, stroke: 14, big: `${Math.floor(total / 60)} h`, small: `${total % 60 ? total % 60 + " min" : "gesamt"}`, label: "Stunden nach Art" })
+    : "";
+  const dayBars = typeof fxDayBarsHtml === "function" && dayVals.some(v => v.value)
+    ? fxDayBarsHtml(dayVals, { fmt: v => (v >= 60 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}` : `${v}'`), label: "Trainingszeit je Tag" })
+    : "";
   const inner = `
-      <div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--surface-2); gap:2px; margin:6px 0 14px;">${bar}</div>
-      <div class="stat-row" style="gap:20px 26px;">
-        <div class="stat"><span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(total))}</span><span class="stat-label">Gesamt</span></div>
-        ${stats}
-      </div>`;
+      <div class="hours-wrap">
+        ${donut ? `<div class="hours-viz">${donut}</div>` : ""}
+        <div class="hours-main">
+          <div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--surface-2); gap:2px; margin:6px 0 14px;">${bar}</div>
+          <div class="stat-row" style="gap:20px 26px;">
+            <div class="stat"><span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(total))}</span><span class="stat-label">Gesamt</span></div>
+            ${stats}
+          </div>
+        </div>
+      </div>
+      ${dayBars}`;
   if (!opts.card) return `<div style="margin:4px 0 14px;">${inner}</div>`;
   return `
     <div class="card">

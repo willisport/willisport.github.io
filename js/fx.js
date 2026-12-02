@@ -9,6 +9,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const canHover = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
+  const on = (k) => !window.FX || window.FX.get(k);          // Schalter aus den Einstellungen (Zahnrad)
 
   /* ------------------------------------------------------------ Hover-Fenster */
 
@@ -78,6 +79,7 @@
 
   if (canHover) {
     document.addEventListener("mouseover", (e) => {
+      if (!on("hover")) { if (current) hide(); return; }
       const sum = e.target.closest ? e.target.closest("summary") : null;
       const det = sum && sum.parentElement && sum.parentElement.classList.contains("unit-acc") ? sum.parentElement : null;
       if (!det) { if (current && !(e.target.closest && e.target.closest(".hovercard"))) hide(); return; }
@@ -105,7 +107,7 @@
   const NUM_RE = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?$/;
 
   function countUp(el) {
-    if (reduceMotion || el.dataset.cu === "1" || el.offsetParent === null) return;
+    if (reduceMotion || !on("countup") || el.dataset.cu === "1" || el.offsetParent === null) return;
     const node = el.firstChild;
     if (!node || node.nodeType !== 3) return;
     const original = node.nodeValue;
@@ -145,11 +147,38 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-tab]")) setTimeout(scheduleScan, 60); });
 
+  /* ------------------------------------------------------------ Seitenwechsel: Laser + "Scan"-Einblendung */
+
+  let lastTabIdx = -1;
+  function tabOrder() { return [...document.querySelectorAll(".sidenav [data-tab]")].map(b => b.dataset.tab); }
+  function tabEffect(tab) {
+    const order = tabOrder(), idx = order.indexOf(tab);
+    const up = lastTabIdx >= 0 && idx >= 0 && idx < lastTabIdx;
+    if (idx >= 0) lastTabIdx = idx;
+    if (reduceMotion || !on("tabfx")) return;
+    const panel = document.getElementById("tab-" + tab);
+    if (!panel) return;
+    panel.classList.remove("fx-scan", "fx-scan-up");
+    void panel.offsetWidth;
+    panel.classList.add(up ? "fx-scan-up" : "fx-scan");
+    setTimeout(() => panel.classList.remove("fx-scan", "fx-scan-up"), 900);
+    const laser = document.createElement("div");
+    laser.className = "fx-laser" + (up ? " is-up" : "");
+    document.body.appendChild(laser);
+    setTimeout(() => laser.remove(), 900);
+  }
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest ? e.target.closest("[data-tab]") : null;
+    if (btn && btn.dataset.tab) tabEffect(btn.dataset.tab);
+  });
+  (function initTabIdx() { const a = document.querySelector(".sidenav [data-tab].is-active"); if (a) lastTabIdx = tabOrder().indexOf(a.dataset.tab); })();
+
   /* ------------------------------------------------------------ Pfeiltasten */
 
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (!on("arrows")) return;
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (document.activeElement && document.activeElement.isContentEditable)) return;
     const panel = document.querySelector(".tab-panel.is-active");

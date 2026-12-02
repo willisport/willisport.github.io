@@ -50,6 +50,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python sync.py
 
+      - name: TimeTree-Kalender (Schichten und Schulungen, nur bei geaendertem Plan)
+        if: ${{ !cancelled() }}
+        working-directory: sync
+        continue-on-error: true
+        env:
+          TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
+          TIMETREE_PASSWORD: ${{ secrets.TIMETREE_PASSWORD }}
+          TIMETREE_DRY: "1"            # Probelauf: liest nur und zeigt im Protokoll, was er eintragen wuerde. Auf "0" setzen = live.
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+        run: python timetree_sync.py
+
       - name: Telegram-Nachrichten (Zeiten stellt Willi auf der Website ein)
         if: ${{ !cancelled() }}   # auch senden, wenn Garmin gerade streikt
         working-directory: sync
@@ -69,6 +80,7 @@ jobs:
           if [ -f data/plan.enc.json ]; then git add data/plan.enc.json; fi
           if [ -f data/telegram-state.json ]; then git add data/telegram-state.json; fi
           if [ -f data/garmin-workouts-state.json ]; then git add data/garmin-workouts-state.json; fi
+          if [ -f data/timetree-state.enc.json ]; then git add data/timetree-state.enc.json; fi
           git diff --staged --quiet && exit 0
           git commit -m "Automatischer Trainingsdaten-Sync"
           for i in 1 2 3 4 5; do

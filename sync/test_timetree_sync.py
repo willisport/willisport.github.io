@@ -1,0 +1,120 @@
+"""Tests fuer die automatische TimeTree-Eintragung (mit einer Attrappe statt der echten Schnittstelle)."""
+import unittest
+from datetime import datetime
+
+import timetree_sync as tt
+
+NOW = datetime(2026, 12, 2, 8, 0)
+INPUTS = {
+    "shifts": {"2026-12-07": [{"start": "15:00", "end": "21:00", "label": "Arbeit"}], "2026-11-30": [{"start": "07:00", "end": "13:00"}]},
+    "events": [
+        {"id": "a", "date": "2026-12-14", "title": "Seminar Fitnesstraining", "kind": "schule", "start": "09:00", "end": "17:00"},
+        {"id": "b", "date": "2026-12-12", "title": "Weihnachtsfeier", "kind": "termin", "start": "16:00", "end": "22:00"},
+        {"id": "c", "date": "2026-12-09", "title": "Indoor Cup", "kind": "termin", "start": None, "end": None},
+    ],
+}
+
+
+class FakeApi:
+    def __init__(self, existing=None, fail=False):
+        self.existing = list(existing or [])
+        self.fail = fail
+        self.created, self.deleted = [], []
+
+    def _get_events(self, cal):
+        if self.fail:
+            raise RuntimeError("login kaputt")
+        return list(self.existing)
+
+    def _create_event(self, cal, payload):
+        self.created.append(payload)
+        return {"event": {"uuid": f"new{len(self.created)}"}}
+
+    def _delete_event(self, cal, eid):
+        self.deleted.append(eid)
+        return {}
+
+
+def ev(date, hhmm, eid):
+    return {"uuid": eid, "start_at": tt.to_ms(date, hhmm), "end_at": tt.to_ms(date, hhmm) + 3600000, "all_day": False}
+
+
+ENV = {"TIMETREE_EMAIL": "a@b.c", "TIMETREE_PASSWORD": "x"}
+
+
+class Wanted(unittest.TestCase):
+    def test_only_future_shifts_and_schulungen(self):
+        w = tt.wanted_events(INPUTS, NOW)
+        self.assertEqual([x["key"] for x in w], ["2026-12-07|15:00", "2026-12-14|09:00"])
+        self.assertEqual(w[0]["title"], "Willi (15:00-21:00)")
+        self.assertEqual(w[1]["title"], "Seminar Fitnesstraining")
+
+    def test_fingerprint_changes_with_plan(self):
+        a = tt.fingerprint(tt.wanted_events(INPUTS, NOW))
+        other = {**INPUTS, "shifts": {"2026-12-07": [{"start": "16:00", "end": "22:00"}]}}
+        self.assertNotEqual(a, tt.fingerprint(tt.wanted_events(other, NOW)))
+        self.assertEqual(a, tt.fingerprint(tt.wanted_events(INPUTS, NOW)))
+
+
+class PlanChanges(unittest.TestCase):
+    def test_existing_events_at_same_time_are_not_duplicated(self):
+        wanted = tt.wanted_events(INPUTS, NOW)
+        create, delete = tt.plan_changes(wanted, [ev("2026-12-07", "15:00", "m1")], {})
+        self.assertEqual([c["key"] for c in create], ["2026-12-14|09:00"])
+        self.assertEqual(delete, [])
+
+    def test_only_self_created_events_are_deleted(self):
+        wanted = tt.wanted_events(INPUTS, NOW)
+        existing = [ev("2026-12-08", "15:00", "mine"), ev("2026-12-09", "15:00", "manual")]
+        create, delete = tt.plan_changes(wanted, existing, {"mine": "2026-12-08|15:00"})
+        self.assertEqual(delete, ["mine"])                 # "manual" bleibt, weil nicht von uns
+
+
+class Run(unittest.TestCase):
+    def test_creates_missing_and_remembers_ids(self):
+        api = FakeApi([ev("2026-12-07", "15:00", "m1")])
+        out = tt.run(ENV, NOW, INPUTS, {}, lambda: api)
+        self.assertEqual(out["created"], 1)
+        self.assertEqual(api.created[0]["title"], "Seminar Fitnesstraining")
+        self.assertEqual(out["state"]["created"], {"new1": "2026-12-14|09:00"})
+        self.assertEqual(api.created[0]["label_id"], 3)
+        self.assertIsNone(out["error"])
+
+    def test_unchanged_plan_does_not_log_in(self):
+        wanted = tt.wanted_events(INPUTS, NOW)
+        state = {"fingerprint": tt.fingerprint(wanted)}
+
+        def boom():
+            raise AssertionError("darf nicht angemeldet werden")
+        out = tt.run(ENV, NOW, INPUTS, state, boom)
+        self.assertEqual(out["skipped"], "Plan unveraendert")
+
+    def test_no_credentials_does_nothing(self):
+        out = tt.run({}, NOW, INPUTS, {}, lambda: FakeApi())
+        self.assertEqual(out["skipped"], "keine Zugangsdaten")
+
+    def test_failure_is_recorded_and_not_retried_immediately(self):
+        out = tt.run(ENV, NOW, INPUTS, {}, lambda: FakeApi(fail=True))
+        self.assertIn("login kaputt", out["error"])
+        again = tt.run(ENV, datetime(2026, 12, 2, 9, 0), INPUTS, out["state"], lambda: FakeApi(fail=True))
+        self.assertIn("spaeterer", again["skipped"])
+        later = tt.run(ENV, datetime(2026, 12, 2, 15, 0), INPUTS, out["state"], lambda: FakeApi())
+        self.assertIsNone(later["error"])
+        self.assertNotIn("failedAt", later["state"])
+
+    def test_removed_shift_that_we_created_is_deleted(self):
+        state = {"fingerprint": "alt", "created": {"mine": "2026-12-08|15:00"}}
+        api = FakeApi([ev("2026-12-08", "15:00", "mine"), ev("2026-12-07", "15:00", "m1"), ev("2026-12-14", "09:00", "m2")])
+        out = tt.run(ENV, NOW, INPUTS, state, lambda: api)
+        self.assertEqual(api.deleted, ["mine"])
+        self.assertEqual(out["state"]["created"], {})
+
+    def test_dry_run_changes_nothing(self):
+        api = FakeApi()
+        out = tt.run(ENV, NOW, INPUTS, {}, lambda: api, dry_run=True)
+        self.assertEqual(api.created, [])
+        self.assertEqual(out["created"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

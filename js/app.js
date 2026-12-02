@@ -68,6 +68,7 @@ function computeRecoveryScore(sleep) {
 
 let CACHED_OVERRIDES = null;
 let overridesPushTimer = null;
+let OVERRIDES_BASE = null;             // Serverstand beim Laden/letzten Speichern - Grundlage fuer die Zusammenfuehrung (js/merge.js)
 let OVERRIDES_SERVER_LOADED = false;   // erst pushen, wenn der Serverstand einmal geladen wurde - sonst koennte ein
                                        // veralteter lokaler Stand (ohne Dienstplan/Termine) den Serverstand ueberschreiben
 
@@ -96,6 +97,7 @@ async function initOverridesFromServer() {
   if (encFile) {
     try {
       CACHED_OVERRIDES = await decryptDataFile(CURRENT_DEK, encFile);
+      OVERRIDES_BASE = typeof fxClone === "function" ? fxClone(CACHED_OVERRIDES) : null;
       OVERRIDES_SERVER_LOADED = true;
       return;
     } catch { /* nicht entschluesselbar -> lokaler Stand, aber nicht pushen */ }
@@ -111,23 +113,30 @@ async function pushOverridesToServer(overrides) {
   if (typeof IS_HOSTED === "undefined" || !IS_HOSTED || typeof CURRENT_DEK === "undefined" || !CURRENT_DEK) return;
   if (!canEdit() || !OVERRIDES_SERVER_LOADED) return;
   try {
-    // Abhaken/Notiz/Verschieben aendern __plan nie. Eine laenger offene Seite hat aber einen aelteren __plan im Speicher (z. B. ohne
-    // Ruhetag/Dienstplan, die zwischendurch ausserhalb der Seite geaendert wurden) und wuerde ihn sonst zurueckschreiben: vorher den Serverstand holen.
-    if (Date.now() - PLAN_LOCAL_CHANGE_AT > 10 * 60 * 1000) {
+    // Schutz vor dem Ueberschreiben: aktuellen Serverstand holen und nur die eigenen Aenderungen dieser Seite
+    // (gegenueber dem beim Laden gemerkten Stand) darueberlegen. So ersetzt eine alte, offene Seite nie wieder
+    // Plan-Aenderungen, die zwischendurch ausserhalb der Seite gemacht wurden.
+    let toSend = overrides;
+    if (OVERRIDES_BASE && typeof fxMerge3 === "function") {
       try {
         const server = await decryptDataFile(CURRENT_DEK, await fetchFreshFile("data/overrides.enc.json"));
-        if (server && server.__plan) {
-          overrides.__plan = server.__plan;
-          try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(overrides)); } catch { /* ignore */ }
+        if (server && typeof server === "object") {
+          const merged = fxMerge3(OVERRIDES_BASE, overrides, server);
+          if (merged && typeof merged === "object") {
+            toSend = merged;
+            CACHED_OVERRIDES = merged;
+            try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
+          }
         }
-      } catch { /* Serverstand nicht lesbar -> wie bisher */ }
+      } catch { /* Serverstand nicht lesbar -> nicht blind schreiben, naechste Aenderung versucht es erneut */ return; }
     }
-    const encrypted = await encryptJson(CURRENT_DEK, overrides);
-    await fetch(HOSTED_SYNC_WORKER_URL, {
+    const encrypted = await encryptJson(CURRENT_DEK, toSend);
+    const res = await fetch(HOSTED_SYNC_WORKER_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "save-overrides", payload: encrypted }),
     });
+    if (res && res.ok && typeof fxClone === "function") OVERRIDES_BASE = fxClone(toSend);
   } catch { /* naechste Aenderung versucht es erneut */ }
 }
 const STATUS_CYCLE = { planned: "done", done: "skipped", skipped: "planned" };
@@ -2267,6 +2276,7 @@ function renderAll(freshData) {
   renderPlanaenderungen(data);
   renderDienstplan();
   renderLogins();
+  if (typeof renderExtras === "function") renderExtras(data);
 }
 
 document.addEventListener("DOMContentLoaded", () => {

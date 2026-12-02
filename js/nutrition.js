@@ -204,10 +204,17 @@ function renderErnaehrung(data) {
           <div class="stat"><span class="stat-value xl">${c.kcal.toLocaleString("de-DE")}<span class="unit">kcal</span></span><span class="stat-label">Tagesziel</span></div>
         </div>
         <div class="nut-chips">${trainChips}</div>
-        <div class="nut-macros">
-          ${nutMacroBar("Kohlenhydrate", c.carbs, (c.carbs / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.carbs, 4), "var(--c-rad)")}
-          ${nutMacroBar("Eiweiß", c.protein, (c.protein / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.protein, 4), "var(--c-kraft)")}
-          ${nutMacroBar("Fett", c.fat, (c.fat / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.fat, 9), "var(--c-core)")}
+        <div class="nut-viz">
+          ${typeof fxDonutSVG === "function" ? `<div class="nut-donut">${fxDonutSVG([
+            { label: "Kohlenhydrate", value: c.carbs * 4, color: "var(--c-rad)", text: c.carbs + " g" },
+            { label: "Eiweiß", value: c.protein * 4, color: "var(--c-kraft)", text: c.protein + " g" },
+            { label: "Fett", value: c.fat * 9, color: "var(--c-core)", text: c.fat + " g" },
+          ], { size: 150, stroke: 16, big: c.kcal.toLocaleString("de-DE"), small: "kcal", label: "Makros nach Kalorien" })}</div>` : ""}
+          <div class="nut-macros">
+            ${nutMacroBar("Kohlenhydrate", c.carbs, (c.carbs / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.carbs, 4), "var(--c-rad)")}
+            ${nutMacroBar("Eiweiß", c.protein, (c.protein / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.protein, 4), "var(--c-kraft)")}
+            ${nutMacroBar("Fett", c.fat, (c.fat / st.weightKg).toFixed(1).replace(".", ","), kcalShare(c.fat, 9), "var(--c-core)")}
+          </div>
         </div>
       </div>
 

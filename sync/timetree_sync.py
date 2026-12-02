@@ -1,0 +1,213 @@
+"""Schichten und Schulungen automatisch in den TimeTree-Kalender "Laurisch Arbeit" eintragen.
+
+Warum so vorsichtig: Der Kalender gehoert der Familie, und TimeTree hat keine offizielle Schnittstelle mehr.
+  * Es wird nur angemeldet, wenn sich der Plan geaendert hat (Fingerabdruck) - nicht bei jedem Sync-Lauf.
+  * Vorhandene Eintraege (auch von Hand angelegte) werden nie veraendert oder geloescht: es wird nur hinzugefuegt,
+    was am selben Tag zur selben Startzeit noch fehlt.
+  * Geloescht werden ausschliesslich Eintraege, die dieses Programm selbst angelegt hat (IDs im verschluesselten State)
+    und die nicht mehr im Plan stehen.
+  * Scheitert die Anmeldung, laeuft der Rest weiter; ein neuer Versuch fruehestens nach 6 Stunden oder bei neuem Plan.
+
+Zugangsdaten: TIMETREE_EMAIL / TIMETREE_PASSWORD (GitHub-Secrets). Ohne sie passiert nichts.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import crypto_utils
+
+ROOT = Path(__file__).resolve().parent.parent
+OVERRIDES_PATH = ROOT / "data" / "overrides.enc.json"
+STATE_PATH = ROOT / "data" / "timetree-state.enc.json"
+TZ = ZoneInfo("Europe/Berlin")
+CALENDAR_ID = os.environ.get("TIMETREE_CALENDAR_ID", "1083213717")      # "Laurisch Arbeit"
+LABEL_ID = 3                                                            # blau
+HORIZON_DAYS = 120
+RETRY_AFTER_HOURS = 6
+
+
+def _hm_ok(v) -> bool:
+    try:
+        datetime.strptime(str(v), "%H:%M")
+        return True
+    except ValueError:
+        return False
+
+
+def wanted_events(inputs: dict, today: datetime, horizon_days: int = HORIZON_DAYS) -> list[dict]:
+    """Schichten (Titel "Willi (HH:MM-HH:MM)") und Schulungen aus den Plan-Eingaben, ab heute."""
+    first = today.date().isoformat()
+    last = (today.date() + timedelta(days=horizon_days)).isoformat()
+    out = {}
+    for d, shifts in (inputs.get("shifts") or {}).items():
+        if not (first <= d <= last):
+            continue
+        for sh in shifts or []:
+            if _hm_ok(sh.get("start")) and _hm_ok(sh.get("end")):
+                out[f"{d}|{sh['start']}"] = {"key": f"{d}|{sh['start']}", "date": d, "start": sh["start"], "end": sh["end"],
+                                             "title": f"Willi ({sh['start']}-{sh['end']})", "kind": "shift"}
+    for ev in inputs.get("events") or []:
+        d = ev.get("date") or ""
+        if ev.get("kind") != "schule" or not (first <= d <= last):
+            continue
+        if _hm_ok(ev.get("start")) and _hm_ok(ev.get("end")):
+            out[f"{d}|{ev['start']}"] = {"key": f"{d}|{ev['start']}", "date": d, "start": ev["start"], "end": ev["end"],
+                                         "title": str(ev.get("title") or "Schulung")[:120], "kind": "schule"}
+    return [out[k] for k in sorted(out)]
+
+
+def fingerprint(wanted: list[dict]) -> str:
+    raw = json.dumps([[w["key"], w["end"], w["title"]] for w in wanted], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def to_ms(date_str: str, hhmm: str) -> int:
+    dt = datetime.strptime(f"{date_str} {hhmm}", "%Y-%m-%d %H:%M").replace(tzinfo=TZ)
+    return int(dt.timestamp() * 1000)
+
+
+def _event_id(ev: dict):
+    return ev.get("uuid") or ev.get("id")
+
+
+def _event_key(ev: dict):
+    """(Datum, Startzeit) in Berliner Zeit; ganztaegige Eintraege zaehlen nicht."""
+    if ev.get("all_day") or not isinstance(ev.get("start_at"), (int, float)):
+        return None
+    dt = datetime.fromtimestamp(ev["start_at"] / 1000, TZ)
+    return f"{dt.strftime('%Y-%m-%d')}|{dt.strftime('%H:%M')}"
+
+
+def plan_changes(wanted: list[dict], existing: list[dict], created: dict) -> tuple[list[dict], list[str]]:
+    """Was fehlt (anlegen) und was dieses Programm frueher angelegt hat, aber nicht mehr im Plan steht (loeschen)."""
+    wanted_keys = {w["key"] for w in wanted}
+    have = {_event_key(e) for e in existing} - {None}
+    to_create = [w for w in wanted if w["key"] not in have]
+    existing_ids = {str(_event_id(e)) for e in existing if _event_id(e)}
+    to_delete = [eid for eid, key in (created or {}).items() if key not in wanted_keys and eid in existing_ids]
+    return to_create, to_delete
+
+
+# ---------------------------------------------------------------------- State (verschluesselt)
+
+def load_state(dek: bytes) -> dict:
+    if not (dek and STATE_PATH.exists()):
+        return {}
+    try:
+        return crypto_utils.decrypt_json(dek, json.loads(STATE_PATH.read_text(encoding="utf-8")))
+    except Exception:
+        return {}
+
+
+def save_state(dek: bytes, state: dict) -> None:
+    new = json.dumps(state, ensure_ascii=False, sort_keys=True)
+    if STATE_PATH.exists():
+        try:
+            if json.dumps(crypto_utils.decrypt_json(dek, json.loads(STATE_PATH.read_text(encoding="utf-8"))), ensure_ascii=False, sort_keys=True) == new:
+                return
+        except Exception:
+            pass
+    STATE_PATH.write_text(json.dumps(crypto_utils.encrypt_json_bytes(dek, new.encode("utf-8"), compress=False)), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------- Lauf
+
+def run(env=None, now: datetime | None = None, inputs: dict | None = None, state: dict | None = None, api_factory=None, dry_run: bool = False) -> dict:
+    """Gibt {"state": ..., "created": n, "deleted": n, "skipped": grund|None, "error": text|None} zurueck."""
+    env = os.environ if env is None else env
+    now = now or datetime.now(TZ).replace(tzinfo=None)
+    state = dict(state or {})
+    summary = {"state": state, "created": 0, "deleted": 0, "skipped": None, "error": None}
+    email, password = env.get("TIMETREE_EMAIL"), env.get("TIMETREE_PASSWORD")
+    if not email or not password:
+        summary["skipped"] = "keine Zugangsdaten"
+        return summary
+    wanted = wanted_events(inputs or {}, now)
+    fp = fingerprint(wanted)
+    if fp == state.get("fingerprint"):
+        summary["skipped"] = "Plan unveraendert"
+        return summary
+    if state.get("failedFingerprint") == fp and state.get("failedAt"):
+        try:
+            if now - datetime.fromisoformat(state["failedAt"]) < timedelta(hours=RETRY_AFTER_HOURS):
+                summary["skipped"] = "letzter Versuch fehlgeschlagen, spaeterer neuer Versuch"
+                return summary
+        except ValueError:
+            pass
+    if not state.get("device"):
+        state["device"] = uuid.uuid4().hex
+    created = dict(state.get("created") or {})
+    try:
+        if api_factory is None:
+            from timetree_api import TimeTreeApi
+            api_factory = lambda: TimeTreeApi(None, email, password, device_uuid=state["device"])   # noqa: E731
+        api = api_factory()
+        existing = api._get_events(CALENDAR_ID)
+        to_create, to_delete = plan_changes(wanted, existing, created)
+        if dry_run:
+            summary["created"], summary["deleted"] = len(to_create), len(to_delete)
+            summary["skipped"] = "Probelauf"
+            summary["plan"] = {"create": [w["key"] + " " + w["title"] for w in to_create], "delete": to_delete}
+            return summary
+        for w in to_create:
+            resp = api._create_event(CALENDAR_ID, {
+                "title": w["title"], "all_day": False,
+                "start_at": to_ms(w["date"], w["start"]), "end_at": to_ms(w["date"], w["end"]),
+                "start_timezone": "Europe/Berlin", "end_timezone": "Europe/Berlin",
+                "label_id": LABEL_ID, "note": "Dienstplan (automatisch)",
+            })
+            ev = (resp or {}).get("event", resp) if isinstance(resp, dict) else {}
+            eid = _event_id(ev) if isinstance(ev, dict) else None
+            if eid:
+                created[str(eid)] = w["key"]
+            summary["created"] += 1
+        for eid in to_delete:
+            api._delete_event(CALENDAR_ID, eid)
+            created.pop(eid, None)
+            summary["deleted"] += 1
+        state.update({"fingerprint": fp, "created": created, "lastRun": now.isoformat(timespec="seconds")})
+        state.pop("failedAt", None)
+        state.pop("failedFingerprint", None)
+    except Exception as e:                                           # Anmeldung/Netz/Schnittstelle: nie den Sync kippen
+        summary["error"] = f"{type(e).__name__}: {e}"[:300]
+        state["failedAt"] = now.isoformat(timespec="seconds")
+        state["failedFingerprint"] = fp
+        state["created"] = created
+    summary["state"] = state
+    return summary
+
+
+def main() -> int:
+    dek_b64 = os.environ.get("DATA_ENCRYPTION_KEY")
+    if not dek_b64 or not OVERRIDES_PATH.exists():
+        print("TimeTree: keine Daten/kein Schluessel - uebersprungen")
+        return 0
+    dek = crypto_utils.unb64(dek_b64)
+    try:
+        inputs = (crypto_utils.decrypt_json(dek, json.loads(OVERRIDES_PATH.read_text(encoding="utf-8"))) or {}).get("__plan") or {}
+    except Exception as e:
+        print(f"TimeTree: Overrides nicht lesbar ({e}) - uebersprungen")
+        return 0
+    dry = "--dry" in sys.argv or os.environ.get("TIMETREE_DRY") == "1"
+    result = run(inputs=inputs, state=load_state(dek), dry_run=dry)
+    if result["error"]:
+        print(f"TimeTree: Fehler, neuer Versuch spaeter: {result['error']}")
+    elif result["skipped"] and result["skipped"] != "Probelauf":
+        print(f"TimeTree: uebersprungen ({result['skipped']})")
+    else:
+        print(f"TimeTree: {result['created']} angelegt, {result['deleted']} entfernt" + (f" · {result.get('plan')}" if result.get("plan") else ""))
+    if not dry:
+        save_state(dek, result["state"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
