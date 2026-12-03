@@ -57,7 +57,7 @@ Kleine Zusatzreize statt zusätzlicher voller Einheiten. Sie sind begrenzt (maxi
 
 Die Zahlen für Steigung, Geschwindigkeit und Dauer sind Trainerpraxis mit sicherer Steigerung, keine Studienwerte (bei Rückwärtsgehen gibt es keine Studie zur Steigung).
 
-Nicht belegt, deshalb nicht im Plan: Strides als eigener Baustein, Hüft-Clamshells.
+Nicht belegt, deshalb nicht im Plan: Strides als eigener Baustein, Hüft-Clamshells, Seitwärtsgehen mit Miniband (Monster Walk) als Extra. Der mittlere Gesäßmuskel ist schon über Abduktoren-Maschine, seitliches Beinheben, Seitstütz und Copenhagen Plank abgedeckt. Vorbeugend bei gesunden Läufern sind die Studien uneinheitlich. Bei vorderem Knieschmerz empfiehlt die Leitlinie Hüft- plus Kniekräftigung (JOSPT 2019), dann kommt das Band-Seitwärtsgehen als Reha-Baustein in den Plan.
 
 ## Grenzen
 
