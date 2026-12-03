@@ -43,9 +43,19 @@ class DueSlots(unittest.TestCase):
         self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 5, 40), {}), ["morning"])
         self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 5, 50), {"morning": "2026-10-06"}), [])
 
-    def test_late_runs_are_caught_up_but_not_after_three_hours(self):
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 8, 20), {}), ["morning"])
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 8, 31), {}), [])
+    def test_late_runs_are_caught_up_generously(self):
+        # GitHub startet zeitgesteuerte Laeufe nur unregelmaessig -> Morgennachricht bis 14:30, Abendnachricht bis kurz vor Mitternacht
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 8, 31), {}), ["morning"])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 14, 29), {}), ["morning"])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 14, 31), {}), [])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 7, 23, 50), {}), ["evening"])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 8, 0, 5), {}), [])
+
+    def test_boots_line_levels(self):
+        self.assertIn("Stufe 2", ta.boots_line([]))
+        self.assertIn("Stufe 3", ta.boots_line([{"name": "Oberkörper-EMOM", "type": "emom", "detail": "10 min"}]))
+        self.assertIn("Blau, Stufe 4", ta.boots_line([{"name": "Schweres Beintraining", "type": "kraft", "detail": ""}]))
+        self.assertIn("Stufe 5", ta.boots_line([{"name": "Backyard-Simulation", "type": "lauf", "detail": ""}]))
 
     def test_evening_and_weekly_on_sunday_only(self):
         self.assertEqual(ta.due_slots(CFG, at(2026, 10, 7, 20, 5), {}), ["evening"])          # Mittwoch

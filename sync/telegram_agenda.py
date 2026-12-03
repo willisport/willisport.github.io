@@ -35,7 +35,10 @@ OVERRIDES_PATH = os.path.join(ROOT, "data", "overrides.enc.json")
 STATE_PATH = os.path.join(ROOT, "data", "telegram-state.json")
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 BERLIN = ZoneInfo("Europe/Berlin")
-LATE_WINDOW_MIN = 180   # so lange nach der Wunschzeit wird noch nachgeholt
+LATE_WINDOW_MIN = 180   # Standard: so lange nach der Wunschzeit wird noch nachgeholt
+# GitHub startet zeitgesteuerte Laeufe nur unregelmaessig (oft nur 2-3 pro Tag). Darum grosszuegige Fenster:
+# die Morgennachricht ("heute") bis 14:30, Abend/Wochenrueckblick bis kurz vor Mitternacht.
+LATE_WINDOW = {"morning": 540, "evening": 235, "weekly": 235}
 
 DEFAULT_CFG = {
     "morning": {"on": True, "time": "05:30"},
@@ -179,6 +182,36 @@ def day_with_overrides(plan, d, generated, overrides):
     return day
 
 
+def boots_line(units):
+    """Boots-Empfehlung (Blackroll Compression Boots 2.0, Druckstufe 2-5) - gleiche Regel wie js/app.js recoveryForDay."""
+    items = [u for u in (units or []) if u and u.get("status") != "skipped"]
+    load = 0.0
+    hardest = False
+    for u in items:
+        n = str(u.get("name") or "")
+        m = re.match(r"\s*(\d+(?:[.,]\d+)?)", str(u.get("detail") or ""))
+        km = float(m.group(1).replace(",", ".")) if m else 0.0
+        if re.search(r"Backyard|Simulation", n, re.I):
+            hardest = True
+        if re.search(r"Langer Lauf|VO2|Intervall|Schwelle|Backyard|schwere?s? Bein|Beintraining", n, re.I):
+            load += 4
+        elif u.get("type") == "lauf":
+            load += 4 if km >= 10 else 1.5
+        elif u.get("type") == "kraft":
+            load += 1.5
+        elif u.get("type") == "rad":
+            load += 1
+        elif u.get("type") == "emom":
+            load += 1.5
+        else:
+            load += 0.25
+    if load >= 4:
+        return f"🥾 Boots: Blau, Stufe {5 if hardest or load >= 5.5 else 4}, 45–60 min"
+    if load >= 1.5:
+        return "🥾 Boots: Gelb, Stufe 3, 30–45 min"
+    return "🥾 Boots: Grün, Stufe 2, 30 min"
+
+
 def format_message(d, day):
     de_wd = WEEKDAYS[d.weekday()]
     header = f"{de_wd}, {d.strftime('%d.%m.%Y')}"
@@ -192,6 +225,8 @@ def format_message(d, day):
     if not day.get("units"):
         lines.append("Kein Training geplant.")
 
+    lines.append("")
+    lines.append(boots_line(day.get("units")))
     return "\n".join(lines).strip()
 
 
@@ -404,7 +439,7 @@ def due_slots(cfg, now, state):
             continue
         h, m = (int(x) for x in c["time"].split(":"))
         sched = now.replace(hour=h, minute=m, second=0, microsecond=0)
-        if sched <= now < sched + timedelta(minutes=LATE_WINDOW_MIN) and state.get(slot) != today:
+        if sched <= now < sched + timedelta(minutes=LATE_WINDOW.get(slot, LATE_WINDOW_MIN)) and state.get(slot) != today:
             out.append(slot)
     return out
 

@@ -1,0 +1,50 @@
+name: Telegram automatisch
+
+on:
+  schedule:
+    # GitHub startet zeitgesteuerte Laeufe nur unregelmaessig (der Sync oft nur 2-3 mal am Tag). Dieser kleine Zusatz-Workflow
+    # hat eigene Zeitplaene und braucht nur wenige Sekunden: je mehr unabhaengige Plaene, desto eher klappt es zur Wunschzeit.
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-data
+  cancel-in-progress: false
+
+jobs:
+  telegram:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhaengigkeiten installieren
+        run: pip install -r sync/requirements.txt
+
+      - name: Telegram-Nachrichten (Zeiten stellt Willi auf der Website ein)
+        working-directory: sync
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+        run: python telegram_agenda.py auto
+
+      - name: Status committen
+        run: |
+          git config user.name "basis-sync-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if [ -f data/telegram-state.json ]; then git add data/telegram-state.json; fi
+          git diff --staged --quiet && exit 0
+          git commit -m "Telegram-Status"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git fetch origin main
+            git rebase -X ours origin/main
+          done
+          git push
