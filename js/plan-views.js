@@ -271,7 +271,43 @@ function weekHoursHtml(days, opts = {}) {
   const groups = HOUR_GROUPS.filter(g => mins[g.key] > 0);
   const total = groups.reduce((s, g) => s + mins[g.key], 0);
   if (!total) return "";
-  const bar = groups.map(g => `<div title="${escapeHtml(g.key)} ${escapeHtml(fmtMin(mins[g.key]))}" style="width:${(mins[g.key] / total * 100).toFixed(1)}%; background:${g.color};"></div>`).join("");
+  let bar = groups.map(g => `<div title="${escapeHtml(g.key)} ${escapeHtml(fmtMin(mins[g.key]))}" style="width:${(mins[g.key] / total * 100).toFixed(1)}%; background:${g.color};"></div>`).join("");
+  // Fortschritt: wie viel der geplanten Zeit ist schon erledigt (Status "erledigt"; ausgefallene Einheiten zaehlen nicht mit)
+  const prog = {};
+  groups.forEach(g => { prog[g.key] = { plan: 0, done: 0, units: 0, unitsDone: 0 }; });
+  (days || []).forEach(d => (d.units || []).forEach(u => {
+    const g = unitHourGroup(u), m = Number(u.plannedDurationMin || u.durationMin || 0);
+    if (!g || !(m > 0) || !prog[g] || u.status === "skipped") return;
+    prog[g].plan += m; prog[g].units++;
+    if (u.status === "done") { prog[g].done += m; prog[g].unitsDone++; }
+  }));
+  const progPlan = groups.reduce((s, g) => s + prog[g.key].plan, 0);
+  const progDone = groups.reduce((s, g) => s + prog[g.key].done, 0);
+  const todayForProg = typeof isoToday === "function" ? isoToday() : "";
+  const showProg = progPlan > 0 && (progDone > 0 || ((days || [])[0] && days[0].date <= todayForProg));
+  let progHtml = "";
+  if (showProg) {
+    const pct = Math.round(progDone / progPlan * 100);
+    const seg = groups.filter(g => prog[g.key].plan > 0).map(g => {
+      const p = prog[g.key];
+      return `<div class="wkp-seg" title="${escapeHtml(g.key)}: ${escapeHtml(fmtMin(p.done))} von ${escapeHtml(fmtMin(p.plan))}" style="width:${(p.plan / progPlan * 100).toFixed(2)}%;"><i class="wkp-rest" style="background:${g.color};"></i><i class="wkp-fill" style="background:${g.color}; width:${(p.done / p.plan * 100).toFixed(1)}%;"></i></div>`;
+    }).join("");
+    const rows = groups.filter(g => prog[g.key].plan > 0).map(g => {
+      const p = prog[g.key], full = p.done >= p.plan;
+      return `<div class="wkp-row${full ? " is-full" : ""}">
+        <span class="wkp-name"><span class="wkp-dot" style="background:${g.color};"></span>${escapeHtml(g.key)}</span>
+        <span class="wkp-mini"><i style="background:${g.color}; width:${(p.done / p.plan * 100).toFixed(1)}%;"></i></span>
+        <span class="wkp-num"><b>${p.unitsDone}</b> von ${p.units} · ${escapeHtml(fmtMin(p.done))} / ${escapeHtml(fmtMin(p.plan))}${full ? " ✓" : ""}</span>
+      </div>`;
+    }).join("");
+    progHtml = `
+      <div class="wkp">
+        <div class="wkp-head"><span class="wkp-big">${escapeHtml(fmtMin(progDone))}</span><span class="wkp-of">von ${escapeHtml(fmtMin(progPlan))} geschafft</span><span class="wkp-pct">${pct} %</span></div>
+        <div class="wkp-bar">${seg}</div>
+        <div class="wkp-rows">${rows}</div>
+      </div>`;
+    bar = "";
+  }
   const stats = groups.map(g => `
       <div class="stat">
         <span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(mins[g.key]))}</span>
@@ -293,10 +329,11 @@ function weekHoursHtml(days, opts = {}) {
     ? fxDayBarsHtml(dayVals, { fmt: v => (v >= 60 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}` : `${v}'`), label: "Trainingszeit je Tag" })
     : "";
   const inner = `
+      ${progHtml}
       <div class="hours-wrap">
         ${donut ? `<div class="hours-viz">${donut}</div>` : ""}
         <div class="hours-main">
-          <div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--surface-2); gap:2px; margin:6px 0 14px;">${bar}</div>
+          ${bar ? `<div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--surface-2); gap:2px; margin:6px 0 14px;">${bar}</div>` : ""}
           <div class="stat-row" style="gap:20px 26px;">
             <div class="stat"><span class="stat-value" style="font-size:22px;">${escapeHtml(fmtMin(total))}</span><span class="stat-label">Gesamt</span></div>
             ${stats}

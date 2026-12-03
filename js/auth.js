@@ -396,6 +396,11 @@ async function pollForFreshSync(prevSyncedAt, maxWaitMs = 240000, intervalMs = 8
 function setupLoginsNavItem() {
   document.querySelectorAll('[data-tab="logins"]').forEach(el => { el.hidden = CURRENT_ROLE !== "owner"; });
   document.querySelectorAll('[data-tab="dienstplan"]').forEach(el => { el.hidden = CURRENT_ROLE !== "owner"; });
+  // Eingeloggte Gaeste (Rolle viewer) sehen nur Heute, Woche, Kraft und Performance
+  const ownerOnly = ["ernaehrung", "coach", "verlauf", "planaenderungen"];
+  ownerOnly.forEach(tab => {
+    document.querySelectorAll(`[data-tab="${tab}"]`).forEach(el => { el.hidden = CURRENT_ROLE !== "owner"; });
+  });
 }
 
 /**

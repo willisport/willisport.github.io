@@ -48,3 +48,25 @@ html.fx-no-charts .sz-fill, html.fx-no-cards .sz-now { animation: none; }
 .tn-row b { font-family: var(--font-display); font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
 .tn-next { margin-top: 14px; font-size: 13.5px; color: var(--text-dim); border-top: 1px solid var(--border-soft); padding-top: 12px; }
 .tn-next b { color: var(--text); }
+
+/* Wochen-Fortschritt: wie viel der geplanten Stunden schon geschafft ist */
+.wkp { margin: 2px 0 16px; }
+.wkp-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wkp-big { font-family: var(--font-display); font-size: 34px; font-weight: 800; letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; }
+.wkp-of { color: var(--text-dim); font-size: 14px; font-weight: 600; }
+.wkp-pct { margin-left: auto; font-family: var(--font-display); font-size: 20px; font-weight: 800; color: var(--sky-400); font-variant-numeric: tabular-nums; }
+.wkp-bar { display: flex; gap: 3px; height: 16px; margin: 12px 0 14px; }
+.wkp-seg { position: relative; height: 100%; border-radius: 6px; overflow: hidden; background: var(--surface-2); min-width: 3px; }
+.wkp-seg i { position: absolute; left: 0; top: 0; bottom: 0; display: block; }
+.wkp-seg .wkp-rest { width: 100%; opacity: .22; }
+.wkp-seg .wkp-fill { box-shadow: 0 0 12px currentColor; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+.wkp-rows { display: grid; gap: 7px; }
+.wkp-row { display: grid; grid-template-columns: 112px 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.wkp-name { display: flex; align-items: center; gap: 7px; color: var(--text-dim); font-weight: 650; }
+.wkp-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.wkp-mini { height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.wkp-mini i { display: block; height: 100%; border-radius: 4px; }
+.wkp-num { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wkp-num b { color: var(--text); }
+.wkp-row.is-full .wkp-name, .wkp-row.is-full .wkp-num { color: var(--teal); }
+@media (max-width: 520px) { .wkp-row { grid-template-columns: 96px 1fr; } .wkp-num { grid-column: 1 / -1; margin-top: -3px; } .wkp-big { font-size: 30px; } }
