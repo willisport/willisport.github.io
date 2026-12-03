@@ -9,7 +9,7 @@
 
   const KEY = "willi_fx_v1";
   const TH = window.THEME || { DEF: {}, TONES: [], ACCENTS: [], apply() {} };
-  const DEFAULTS = Object.assign({ glow: "strong", aurora: true, hover: true, tabfx: true, tabfxv: "wave", countup: true, charts: true, cards: true, arrows: true }, TH.DEF);
+  const DEFAULTS = Object.assign({ name: "", glow: "strong", aurora: true, hover: true, tabfx: true, tabfxv: "wave", countup: true, charts: true, cards: true, arrows: true }, TH.DEF);
 
   const ITEMS = [
     { key: "aurora", label: "Farbwolken im Hintergrund", hint: "Weiche, langsam wandernde Farben hinter den Karten." },
@@ -89,6 +89,11 @@
         <button type="button" class="fxs-close" data-fx-close aria-label="Schließen">✕</button>
       </div>
       <div class="fxs-body">
+        <div class="fxs-sec">Persönlich</div>
+        <div class="fxs-row fxs-col">
+          <div><div class="fxs-label">Dein Name</div><div class="fxs-hint">Für die Begrüßung („Guten Morgen, …“). Leer = dein Login-Name.</div></div>
+          <input type="text" class="text-input" data-fx-name maxlength="24" placeholder="z. B. Willi" value="${esc(state.name || "")}" style="margin-top:8px;">
+        </div>
         <div class="fxs-sec">Farben und Form</div>
         ${colorSection()}
         <div class="fxs-sec">Effekte</div>
@@ -156,6 +161,11 @@
         if (e.target && e.target.matches && e.target.matches("[data-th-custom]")) { FX.set("accent", e.target.value); render(); }
       });
       overlay.addEventListener("input", (e) => {
+        if (e.target && e.target.matches && e.target.matches("[data-fx-name]")) {
+          FX.set("name", e.target.value);
+          const g = document.getElementById("greeting");
+          if (g && typeof greetingText === "function") g.textContent = greetingText();
+        }
         if (e.target && e.target.matches && e.target.matches("[data-th-hue]")) { FX.set("tone", "custom"); FX.set("hue", Number(e.target.value)); }
       });
     }

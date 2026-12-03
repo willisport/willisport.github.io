@@ -879,6 +879,25 @@ function dayProgressHtml(units) {
   return `<div class="day-progress"><div class="day-progress-track"><div class="day-progress-fill" style="width:${pct}%"></div></div><span class="day-progress-label">${done} von ${open.length} erledigt</span></div>`;
 }
 
+/* Begruessung nach Tageszeit und Name: Owner = "Willi", andere Logins = Benutzername (gross geschrieben); in den Einstellungen aenderbar */
+function greetingName() {
+  const custom = (typeof FX !== "undefined" && FX.get && FX.get("name") || "").trim();
+  if (custom) return custom;
+  const role = typeof CURRENT_ROLE !== "undefined" ? CURRENT_ROLE : "owner";
+  const user = typeof CURRENT_USERNAME !== "undefined" ? CURRENT_USERNAME : "";
+  if (role === "owner" || !user) return "Willi";
+  return user.charAt(0).toUpperCase() + user.slice(1);
+}
+function greetingText(now) {
+  const h = (now || new Date()).getHours();
+  const hello = h >= 4 && h < 11 ? "Guten Morgen" : h < 14 ? "Guten Mittag" : h < 18 ? "Guten Tag" : h < 22 ? "Guten Abend" : "Gute Nacht";
+  return `${hello}, ${greetingName()}`;
+}
+setInterval(() => {
+  const el = document.getElementById("greeting");
+  if (el) el.textContent = greetingText();
+}, 60000);
+
 function renderHeute(data) {
   const t = data.today;
   const recoveryScore = computeRecoveryScore(t.sleep);
@@ -887,7 +906,7 @@ function renderHeute(data) {
 
   document.getElementById("tab-heute").innerHTML = `
     <div class="page-head">
-      <div class="page-eyebrow">${data.week.label}</div>
+      <div class="page-eyebrow" id="greeting">${escapeHtml(greetingText())}</div>
       <div class="page-title">${fmtDateLong(t.date)}</div>
       <div class="page-sub">${escapeHtml(t.dayFocus)}</div>
       <div class="page-sub">${recoveryChipHtml(t.units)}</div>
