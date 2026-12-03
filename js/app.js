@@ -655,10 +655,11 @@ function recoveryForDay(units) {
     else if (u.type === "emom") load += 1.5;
     else load += 0.25;
   });
-  // Stufe 1–5 (die Boots haben fuenf Druckstufen, 20–120 mmHg): je haerter der Tag, desto hoeher; Stufe 5 nie vorgeschlagen, Druck darf nie schmerzen
-  if (load >= 4) return { color: "blue", name: "Blau", level: 4, min: "45–60 min", why: "Harter Tag: Standard-Regeneration nach der Einheit (Kammern von unten nach oben)." };
+  // Stufe 2–5 (die Boots haben fuenf Druckstufen, 20–120 mmHg; Stufe 1 bringt laut Willi nichts): je haerter der Tag, desto hoeher, Stufe 5 an den haertesten Tagen; Druck darf nie schmerzen
+  const hardest = list.some(u => /Backyard|Simulation/i.test(String(u.name || ""))) || load >= 5.5;
+  if (load >= 4) return { color: "blue", name: "Blau", level: hardest ? 5 : 4, min: "45–60 min", why: "Harter Tag: Standard-Regeneration nach der Einheit (Kammern von unten nach oben)." };
   if (load >= 1.5) return { color: "yellow", name: "Gelb", level: 3, min: "30–45 min", why: "Mittlerer Tag: Mix aus Regeneration und Durchblutung." };
-  return { color: "green", name: "Grün", level: list.length ? 2 : 1, min: "30 min", why: list.length ? "Lockerer Tag: leichte, pulsierende Durchblutung." : "Ruhetag: lockeres Durchbluten, Beine hoch." };
+  return { color: "green", name: "Grün", level: 2, min: "30 min", why: list.length ? "Lockerer Tag: leichte, pulsierende Durchblutung." : "Ruhetag: lockeres Durchbluten, Beine hoch." };
 }
 
 function recoveryChipHtml(units) {

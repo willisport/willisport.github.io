@@ -8,7 +8,8 @@
   "use strict";
 
   const KEY = "willi_fx_v1";
-  const DEFAULTS = { glow: "strong", aurora: true, hover: true, tabfx: true, tabfxv: "wave", countup: true, charts: true, cards: true, arrows: true };
+  const TH = window.THEME || { DEF: {}, TONES: [], ACCENTS: [], apply() {} };
+  const DEFAULTS = Object.assign({ glow: "strong", aurora: true, hover: true, tabfx: true, tabfxv: "wave", countup: true, charts: true, cards: true, arrows: true }, TH.DEF);
 
   const ITEMS = [
     { key: "aurora", label: "Farbwolken im Hintergrund", hint: "Weiche, langsam wandernde Farben hinter den Karten." },
@@ -30,6 +31,7 @@
     c.toggle("fx-glow-off", state.glow === "off");
     ITEMS.forEach(i => c.toggle("fx-no-" + i.key, !state[i.key]));
     c.toggle("fx-no-tabfx", !state.tabfx);
+    if (window.THEME) window.THEME.apply(state);
   }
 
   const FX = {
@@ -45,6 +47,40 @@
 
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+  function colorSection() {
+    const tg = (id, label, on) => `<button type="button" class="fxs-seg ${on ? "is-on" : ""}" data-th-mode="${id}">${label}</button>`;
+    const rg = (id, label) => `<button type="button" class="fxs-seg ${state.radius === id ? "is-on" : ""}" data-th-radius="${id}">${label}</button>`;
+    const light = state.mode === "light";
+    const tones = TH.TONES.map(t => {
+      const sw = t.oled ? "#05070a" : (light ? `hsl(${t.h} ${Math.round(t.s * .6)}% 94%)` : `hsl(${t.h} ${t.s}% 15%)`);
+      return `<button type="button" class="th-tone ${state.tone === t.id ? "is-on" : ""}" data-th-tone="${t.id}"><i style="background:${sw}"></i>${esc(t.name)}</button>`;
+    }).join("");
+    const accents = TH.ACCENTS.map(a => `<button type="button" class="${String(state.accent).toLowerCase() === a.c ? "is-on" : ""}" data-th-accent="${a.c}" title="${esc(a.n)}" style="background:${a.c};--sw:${a.c}"></button>`).join("");
+    const isCustom = !TH.ACCENTS.some(a => a.c === String(state.accent).toLowerCase());
+    return `
+        <div class="fxs-row fxs-col">
+          <div><div class="fxs-label">Farbmodus</div><div class="fxs-hint">Dunkel, hell oder passend zum Gerät.</div></div>
+          <div class="fxs-segs">${tg("dark", "Dunkel", state.mode === "dark")}${tg("light", "Hell", state.mode === "light")}${tg("auto", "Automatisch", state.mode === "auto")}</div>
+        </div>
+        <div class="fxs-row fxs-col">
+          <div><div class="fxs-label">Hintergrund</div><div class="fxs-hint">Grundton der Flächen. Mit dem Regler kannst du jeden Farbton selbst mischen.</div></div>
+          <div class="th-tones">${tones}<button type="button" class="th-tone ${state.tone === "custom" ? "is-on" : ""}" data-th-tone="custom"><i style="background:conic-gradient(hsl(0 40% 45%),hsl(60 40% 45%),hsl(120 40% 45%),hsl(180 40% 45%),hsl(240 40% 45%),hsl(300 40% 45%),hsl(0 40% 45%))"></i>Eigener Ton</button></div>
+          ${state.tone === "custom" ? `<input class="th-range" type="range" min="0" max="360" value="${Number(state.hue) || 0}" data-th-hue aria-label="Farbton">` : ""}
+        </div>
+        <div class="fxs-row fxs-col">
+          <div><div class="fxs-label">Akzentfarbe</div><div class="fxs-hint">Buttons, Linien, Leuchten und Diagramme. Der Regenbogen-Kreis öffnet die freie Farbwahl.</div></div>
+          <div class="th-sw">${accents}<span class="th-custom ${isCustom ? "is-on" : ""}" style="${isCustom ? `--sw:${esc(state.accent)};` : ""}display:inline-block;width:34px;height:34px;border-radius:50%;border:2px solid ${isCustom ? "var(--text)" : "transparent"};position:relative;overflow:hidden;background:${isCustom ? esc(state.accent) : "conic-gradient(#ff453a,#ff9f0a,#eab308,#30d158,#64d2ff,#0a84ff,#bf5af2,#ff375f,#ff453a)"}"><input type="color" value="${/^#[0-9a-f]{6}$/i.test(state.accent) ? state.accent : "#0a84ff"}" data-th-custom aria-label="Eigene Akzentfarbe" style="position:absolute;inset:-6px;width:60px;height:60px;opacity:0;cursor:pointer"></span></div>
+        </div>
+        <div class="fxs-row">
+          <div><div class="fxs-label">Ecken</div><div class="fxs-hint">Wie rund Karten und Knöpfe sind.</div></div>
+          <div class="fxs-segs">${rg("eckig", "Eckig")}${rg("normal", "Normal")}${rg("rund", "Rund")}</div>
+        </div>
+        <div class="fxs-row">
+          <div><div class="fxs-label">Ruhiger Modus</div><div class="fxs-hint">Schaltet alle Animationen ab, für mehr Ruhe und weniger Akkuverbrauch.</div></div>
+          <label class="fxs-switch"><input type="checkbox" data-th-calm ${state.calm ? "checked" : ""}><span></span></label>
+        </div>`;
+  }
+
   function panelHtml() {
     const seg = (v, label) => `<button type="button" class="fxs-seg ${state.glow === v ? "is-on" : ""}" data-fx-glow="${v}">${label}</button>`;
     return `
@@ -53,6 +89,9 @@
         <button type="button" class="fxs-close" data-fx-close aria-label="Schließen">✕</button>
       </div>
       <div class="fxs-body">
+        <div class="fxs-sec">Farben und Form</div>
+        ${colorSection()}
+        <div class="fxs-sec">Effekte</div>
         <div class="fxs-row">
           <div><div class="fxs-label">Glanz</div><div class="fxs-hint">Leuchtende Ränder, Linien und Balken. „Aus“ schaltet alle Glanz-Effekte ab.</div></div>
           <div class="fxs-segs">${seg("strong", "Stark")}${seg("light", "Leicht")}${seg("off", "Aus")}</div>
@@ -100,11 +139,24 @@
         }
         const g = e.target.closest("[data-fx-glow]");
         if (g) { FX.set("glow", g.dataset.fxGlow); render(); return; }
+        const tm = e.target.closest("[data-th-mode]");
+        if (tm) { FX.set("mode", tm.dataset.thMode); render(); return; }
+        const tt = e.target.closest("[data-th-tone]");
+        if (tt) { FX.set("tone", tt.dataset.thTone); render(); return; }
+        const ta = e.target.closest("[data-th-accent]");
+        if (ta) { FX.set("accent", ta.dataset.thAccent); render(); return; }
+        const tr = e.target.closest("[data-th-radius]");
+        if (tr) { FX.set("radius", tr.dataset.thRadius); render(); return; }
         if (e.target.closest("[data-fx-reset]")) { FX.reset(); render(); }
       });
       overlay.addEventListener("change", (e) => {
         const k = e.target && e.target.dataset && e.target.dataset.fxKey;
         if (k) FX.set(k, e.target.checked);
+        if (e.target && e.target.matches && e.target.matches("[data-th-calm]")) FX.set("calm", e.target.checked);
+        if (e.target && e.target.matches && e.target.matches("[data-th-custom]")) { FX.set("accent", e.target.value); render(); }
+      });
+      overlay.addEventListener("input", (e) => {
+        if (e.target && e.target.matches && e.target.matches("[data-th-hue]")) { FX.set("tone", "custom"); FX.set("hue", Number(e.target.value)); }
       });
     }
     render();
