@@ -102,6 +102,24 @@ function clearSession() {
   try { localStorage.removeItem(AUTH_SESSION_KEY); } catch { /* ignore */ }
 }
 
+/* Schwache Passwoerter ablehnen: das Repo ist oeffentlich, jeder kann sich die verschluesselten Daten
+   herunterladen und offline raten versuchen (kein Server, der Versuche bremsen koennte). Mindestlaenge
+   10 plus Buchstaben+Zahlen und eine kleine Sperrliste bekannter Passwoerter machen Raten unpraktikabel. */
+const WEAK_PASSWORDS = new Set([
+  "password", "passwort", "123456", "12345678", "123456789", "1234567890",
+  "qwertz", "qwerty", "qwertzui", "asdfgh", "asdfghjk", "iloveyou",
+  "trainingsplan", "willkommen", "hallo1234", "sommer2026", "winter2026",
+  "willi1234", "passwort1", "passwort123",
+]);
+function weakPasswordReason(password, username) {
+  if (!password || password.length < 10) return "Passwort braucht mindestens 10 Zeichen.";
+  if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) return "Passwort braucht Buchstaben und Zahlen.";
+  const low = password.toLowerCase();
+  if (WEAK_PASSWORDS.has(low) || (username && low.includes(username))) return "Dieses Passwort ist zu leicht zu erraten – nimm etwas Eigenes.";
+  if (/^(.)\1+$/.test(password) || /^0123456789|^1234567890|^9876543210/.test(password)) return "Dieses Passwort ist zu leicht zu erraten – nimm etwas Eigenes.";
+  return "";
+}
+
 function showSignupForm(overlay) {
   const card = overlay.querySelector(".login-card");
   card.innerHTML = `
@@ -125,8 +143,9 @@ function showSignupForm(overlay) {
       errorEl.textContent = "Benutzername: 2–24 Zeichen, nur a-z, 0-9, - und _.";
       return;
     }
-    if (!password || password.length < 6) {
-      errorEl.textContent = "Passwort braucht mindestens 6 Zeichen.";
+    const weakCheck = weakPasswordReason(password, username);
+    if (weakCheck) {
+      errorEl.textContent = weakCheck;
       return;
     }
     submitBtn.disabled = true;

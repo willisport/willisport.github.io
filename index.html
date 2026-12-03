@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0b1016">
 <meta name="color-scheme" content="dark">
+<!-- Firewall fuer die Seite selbst: nur eigene Dateien duerfen als Skript/Style laufen, nur diese drei bekannten
+     Adressen (GitHub, Sync-Worker) duerfen Daten senden/empfangen. Fremder Code (z. B. eingeschleust ueber einen
+     Link oder eine fremde Werbe-/Tracking-Datei) wird vom Browser blockiert, bevor er ueberhaupt laeuft. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://basis-sync-worker.willi-laurisch.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta name="referrer" content="same-origin">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Willis Dashboard">
@@ -13,12 +18,12 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Willis Dashboard</title>
-<link rel="stylesheet" href="css/styles.css?v=20261203h">
-<link rel="stylesheet" href="css/glow.css?v=20261203h">
-<link rel="stylesheet" href="css/fx-extra.css?v=20261203h">
-<link rel="stylesheet" href="css/extras.css?v=20261203h">
-<link rel="stylesheet" href="css/theme.css?v=20261203h">
-<script src="js/theme.js?v=20261203h"></script>
+<link rel="stylesheet" href="css/styles.css?v=20261203i">
+<link rel="stylesheet" href="css/glow.css?v=20261203i">
+<link rel="stylesheet" href="css/fx-extra.css?v=20261203i">
+<link rel="stylesheet" href="css/extras.css?v=20261203i">
+<link rel="stylesheet" href="css/theme.css?v=20261203i">
+<script src="js/theme.js?v=20261203i"></script>
 </head>
 <body>
 
@@ -110,32 +115,22 @@
 <div id="sync-panel" class="sync-panel" hidden></div>
 <div id="sync-status" class="sync-status" hidden></div>
 
-<script src="js/auth.js?v=20261203h"></script>
-<script src="js/merge.js?v=20261203h"></script>
-<script src="js/app.js?v=20261203h"></script>
-<script src="js/plan.js?v=20261203h"></script>
-<script src="js/plan-ui.js?v=20261203h"></script>
-<script src="js/plan-views.js?v=20261203h"></script>
-<script src="js/plan-extras.js?v=20261203h"></script>
-<script src="js/plan-command.js?v=20261203h"></script>
-<script src="js/exercise-anim.js?v=20261203h"></script>
-<script src="js/exercise-anim-lib.js?v=20261203h"></script>
-<script src="js/nutrition-meals.js?v=20261203h"></script>
-<script src="js/nutrition.js?v=20261203h"></script>
-<script src="js/checkin.js?v=20261203h"></script>
-<script src="js/settings.js?v=20261203h"></script>
-<script src="js/charts-fx.js?v=20261203h"></script>
-<script src="js/fx.js?v=20261203h"></script>
-<script>
-  // Offline-Cache / schneller Start (Ausschalten: Seite mit ?nosw=1 oeffnen)
-  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-    if (/[?&]nosw=1/.test(location.search)) {
-      navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
-      if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));
-    } else {
-      window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-    }
-  }
-</script>
+<script src="js/auth.js?v=20261203i"></script>
+<script src="js/merge.js?v=20261203i"></script>
+<script src="js/app.js?v=20261203i"></script>
+<script src="js/plan.js?v=20261203i"></script>
+<script src="js/plan-ui.js?v=20261203i"></script>
+<script src="js/plan-views.js?v=20261203i"></script>
+<script src="js/plan-extras.js?v=20261203i"></script>
+<script src="js/plan-command.js?v=20261203i"></script>
+<script src="js/exercise-anim.js?v=20261203i"></script>
+<script src="js/exercise-anim-lib.js?v=20261203i"></script>
+<script src="js/nutrition-meals.js?v=20261203i"></script>
+<script src="js/nutrition.js?v=20261203i"></script>
+<script src="js/checkin.js?v=20261203i"></script>
+<script src="js/settings.js?v=20261203i"></script>
+<script src="js/charts-fx.js?v=20261203i"></script>
+<script src="js/fx.js?v=20261203i"></script>
+<script src="js/sw-register.js?v=20261203i"></script>
 </body>
 </html>
