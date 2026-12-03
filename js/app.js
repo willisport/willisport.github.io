@@ -655,14 +655,16 @@ function recoveryForDay(units) {
     else if (u.type === "emom") load += 1.5;
     else load += 0.25;
   });
-  if (load >= 4) return { color: "blue", name: "Blau", min: "45–60 min", why: "Harter Tag: Standard-Regeneration nach der Einheit (Kammern von unten nach oben)." };
-  if (load >= 1.5) return { color: "yellow", name: "Gelb", min: "30–45 min", why: "Mittlerer Tag: Mix aus Regeneration und Durchblutung." };
-  return { color: "green", name: "Grün", min: "30 min", why: list.length ? "Lockerer Tag: leichte, pulsierende Durchblutung." : "Ruhetag: lockeres Durchbluten, Beine hoch." };
+  // Stufe 1–5 (die Boots haben fuenf Druckstufen, 20–120 mmHg): je haerter der Tag, desto hoeher; Stufe 5 nie vorgeschlagen, Druck darf nie schmerzen
+  if (load >= 4) return { color: "blue", name: "Blau", level: 4, min: "45–60 min", why: "Harter Tag: Standard-Regeneration nach der Einheit (Kammern von unten nach oben)." };
+  if (load >= 1.5) return { color: "yellow", name: "Gelb", level: 3, min: "30–45 min", why: "Mittlerer Tag: Mix aus Regeneration und Durchblutung." };
+  return { color: "green", name: "Grün", level: list.length ? 2 : 1, min: "30 min", why: list.length ? "Lockerer Tag: leichte, pulsierende Durchblutung." : "Ruhetag: lockeres Durchbluten, Beine hoch." };
 }
 
 function recoveryChipHtml(units) {
   const r = recoveryForDay(units);
-  return `<span class="rec-chip rec-${r.color}" title="${escapeHtml("Boots: " + r.name + " · " + r.min + " – " + r.why)}"><i class="rec-dot"></i>Boots ${r.name} · ${r.min}</span>`;
+  const tip = "Boots: " + r.name + " · Stufe " + r.level + " von 5 · " + r.min + " – " + r.why + " Der Druck soll sich angenehm anfühlen, nie schmerzen (sonst eine Stufe runter).";
+  return `<span class="rec-chip rec-${r.color}" title="${escapeHtml(tip)}"><i class="rec-dot"></i>Boots ${r.name} · Stufe ${r.level} · ${r.min}</span>`;
 }
 
 function dayFocusHtml(focus, hasAgenda) {
