@@ -943,7 +943,7 @@ class AllrounderPlanner(pl.Planner):
                 wk_in = max(0, (monday - pl.parse_date(st["plyoFrom"])).days // 7)
                 gentle = bool(params.get("deload")) or light_week or params.get("bWeek") == 2
                 px = [{"name": "Seilspringen (kurzer Bodenkontakt, auf den Fußballen)", "sets": 3, "reps": "1 min", "rest": "30 s"}]
-                parts = ["Seilspringen 3×1 min"]
+                parts = ["Seilspringen 3×1 min (die letzte Minute darf ein Rekordversuch für die Rangliste sein)" if not gentle else "Seilspringen 3×1 min"]
                 dur_p = 6
                 if wk_in >= 2 and not gentle:
                     bx = 6 if wk_in < 6 else 8
@@ -1295,6 +1295,32 @@ class AllrounderPlanner(pl.Planner):
                 ru["title"] = title
                 ru["plannedDurationMin"] = int(ru.get("plannedDurationMin") or 0) + extra_min
                 ru["why"] = (ru.get("why", "") + " " + " ".join(why_add)).strip()
+
+        # ---------------------------------------------------------------- Seilspringen als Aufwaermen
+        # Ersetzt ca. 5 min des normalen Aufwaermens (keine Zusatzzeit). Studie: 10 Wochen Seilspringen im Aufwaermen,
+        # 2-4x/Woche, verbesserte bei Hobbylaeufern die 3-km-Zeit ueber reaktivere Beine/Fussgewoelbe (Garcia-Pinillos 2020, IJSPP).
+        # Start erst mit dem Laufen (Stoss-Belastung wie Laufen), dann stufenweise: 3x40 -> 3x60 -> 4x60 -> 3x100 Spruenge.
+        rope_from = st.get("ropeFrom")
+        if rope_from:
+            rope_start = pl.parse_date(str(rope_from))
+            for i in range(n):
+                if pl.iso(dates[i]) < str(rope_from) or ctxs[i].kind == "krank" or "race" in roles[i] or i in plyo_days:
+                    continue                                          # Plyo-Tage haben schon Seilspringen in der Plyometrie
+                cands = [e_ for e_ in placed[i] if e_["unit"].get("type") in ("lauf", "kraft", "emom", "rad") and e_["unit"]["name"] != "Plyometrie"]
+                if not cands:
+                    continue                                          # Ruhetag / nur Mobility: kein Seil
+                prio = {"lauf": 0, "kraft": 1, "emom": 1, "rad": 2}     # am liebsten vor dem Lauf, sonst vor dem Studio, sonst vor dem Rad
+                target = min(cands, key=lambda e_: (prio.get(e_["unit"].get("type"), 3), e_["start"] if e_["start"] is not None else 9999))
+                wk = max(0, (dates[i] - rope_start).days // 7)
+                sets, reps = [(3, 40), (3, 60), (4, 60)][wk] if wk < 3 else (3, 100)
+                in_return = pl.iso(monday) in (st.get("returnWeeks") or {})       # Wiedereinstieg nach Pause: Seil steigt trotzdem stufenweise weiter
+                if wk >= 1 and ((params.get("recovery") and not in_return) or phase in ("taper", "wettkampf") or params.get("bWeek") in (1, 2)):
+                    sets, reps = 2, min(reps, 60)                     # Erholungs-/Rennwoche: nur kurz
+                u = target["unit"]
+                u["detail"] = f"Vorher Seil {sets}×{reps} · {u.get('detail', '')}"
+                ex = {"name": "Seilspringen zum Aufwärmen (locker, flach, auf den Fußballen)", "sets": sets, "reps": f"{reps} Sprünge", "rest": "30 s"}
+                u["exercises"] = [ex] + list(u.get("exercises") or [])
+                u["why"] = (u.get("why", "") + f" Seilspringen ({sets}×{reps}) ersetzt 5 min Aufwärmen und macht Waden und Füße reaktiver.").strip()
 
         # Uebergabe an die naechste Woche
         run_idx = [i for i in range(n) if roles[i] & {"easy_run", "long_run", "intervals"}]

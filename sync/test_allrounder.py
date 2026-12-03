@@ -855,6 +855,29 @@ class HybridMode(unittest.TestCase):
         for a, b in zip(free, free[1:]):
             self.assertLessEqual((b - a).days, 8, (a, b))
 
+    def test_rope_warmup_once_per_training_day_without_extra_time(self):
+        raw = {"settings": dict(self.RAW["settings"], ropeFrom="2026-12-14", plyoFrom="2027-01-04"), "shifts": {}}
+        base = plan({"settings": dict(self.RAW["settings"], plyoFrom="2027-01-04"), "shifts": {}}, start=date(2026, 12, 7), weeks=5)
+        weeks = plan(raw, start=date(2026, 12, 7), weeks=5)
+        for mk in sorted(weeks):
+            for wd in WD:
+                units = weeks[mk]["days"][wd]["units"]
+                rope = [u for u in units if u.get("detail", "").startswith("Vorher Seil")]
+                day = date.fromisoformat(mk) + timedelta(days=WD.index(wd))
+                if day < date(2026, 12, 14):
+                    self.assertEqual(rope, [], (mk, wd))           # vor dem Start: kein Seil
+                    continue
+                self.assertLessEqual(len(rope), 1, (mk, wd))      # hoechstens einmal pro Tag
+                if any(u["name"] == "Plyometrie" for u in units):
+                    self.assertEqual(rope, [], (mk, wd))           # Plyo-Tag hat schon Seil
+                for u in rope:
+                    self.assertEqual(u["exercises"][0]["name"].split(" ")[0], "Seilspringen")
+                    n_sets, reps = re.match(r"Vorher Seil (\d)×(\d+)", u["detail"]).groups()
+                    self.assertLessEqual(int(n_sets) * int(reps), 300)
+            for wd in WD:                                         # Aufwaermen ersetzt, keine Zusatzzeit
+                self.assertEqual([u.get("plannedDurationMin") for u in weeks[mk]["days"][wd]["units"]],
+                                 [u.get("plannedDurationMin") for u in base[mk]["days"][wd]["units"]], (mk, wd))
+
     def test_one_rest_day_every_week(self):
         for monday in self.MONDAYS:
             w = self.week(monday)

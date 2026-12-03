@@ -90,6 +90,7 @@ DEFAULT_SETTINGS = {
     "plyoMinis": True,          # Sprungübungen (Pogo/Skippings) nach lockeren Läufen
     "plyoFrom": None,           # ab diesem Montag: Plyometrie (Seil, Boxjumps, Sprung-Ausfallschritte) auf EMOM-/Arbeitstagen, stufenweise aufgebaut
     "plyoPerWeek": 2,
+    "ropeFrom": None,           # ab diesem Tag: Seilspringen als Aufwaermen vor der ersten Einheit (Lauf > Studio > Rad), stufenweise 3x40 bis 3x100
     "equipWorkDays": False,     # Geraete (Ergo, Stairmaster, Laufband rueckwaerts) nur an Arbeitstagen (Studio = Arbeitsplatz) bzw. EMOM-Tagen
     "backIncline": None,        # feste Steigung beim Rückwärtsgehen in % (sonst steigend 6 -> 12)
     "backSpeed": None,          # feste Geschwindigkeit beim Rückwärtsgehen in km/h als Text, z. B. "4"
