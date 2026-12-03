@@ -883,10 +883,30 @@ function dayProgressHtml(units) {
 function greetingName() {
   const custom = (typeof FX !== "undefined" && FX.get && FX.get("name") || "").trim();
   if (custom) return custom;
-  const role = typeof CURRENT_ROLE !== "undefined" ? CURRENT_ROLE : "owner";
-  const user = typeof CURRENT_USERNAME !== "undefined" ? CURRENT_USERNAME : "";
-  if (role === "owner" || !user) return "Willi";
+  // Wer sich anmeldet, wird mit seinem Benutzernamen begruesst; ohne Benutzername (alter Owner-Login) bleibt es "Willi"
+  const user = (typeof CURRENT_USERNAME !== "undefined" ? CURRENT_USERNAME : "").trim();
+  if (!user) return "Willi";
   return user.charAt(0).toUpperCase() + user.slice(1);
+}
+/* Kalenderwoche (ISO) und Restzeit bis zum Zieltermin, immer aus dem heutigen Datum berechnet (nie veraltet) */
+function weekInfoText(now) {
+  const n = now || new Date();
+  const d = new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const kw = Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+  let text = `KW ${kw}`;
+  try {
+    const st = typeof dpSettings === "function" ? dpSettings() : null;
+    if (st && st.raceDate) {
+      const days = Math.ceil((new Date(st.raceDate + "T12:00:00") - n) / 86400000);
+      const rn = String(st.raceName || "Wettkampf");
+      const name = /Tharandt/i.test(rn) ? "Tharandt" : rn.replace(/^\d+\.\s*/, "").slice(0, 28);
+      if (days > 13) text += ` · noch ${Math.round(days / 7)} Wochen bis ${name}`;
+      else if (days > 0) text += ` · noch ${days} Tage bis ${name}`;
+      else if (days === 0) text += ` · heute ${name}`;
+    }
+  } catch { /* ignore */ }
+  return text;
 }
 function greetingText(now) {
   const h = (now || new Date()).getHours();
@@ -907,6 +927,7 @@ function renderHeute(data) {
   document.getElementById("tab-heute").innerHTML = `
     <div class="page-head">
       <div class="page-eyebrow" id="greeting">${escapeHtml(greetingText())}</div>
+      <div class="page-sub" id="weekinfo">${escapeHtml(weekInfoText())}</div>
       <div class="page-title">${fmtDateLong(t.date)}</div>
       <div class="page-sub">${escapeHtml(t.dayFocus)}</div>
       <div class="page-sub">${recoveryChipHtml(t.units)}</div>
