@@ -162,15 +162,22 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
       const yTop = h.y - 3;
       const yBot = hi + 1 < headers.length ? headers[hi + 1].y - 3 : Infinity;
       const block = its.filter(o => o.y >= yTop && o.y < yBot);
-      const labels = block.filter(o => /^\d{2}:00$/.test(o.t) && o.y > h.y && o.y < h.y + 30)
-        .filter(o => parseInt(o.t, 10) <= 21).sort((a, b) => a.x - b.x);
+      const notizen = block.find(o => o.t === "Notizen");
+      const notesX = notizen ? notizen.x - 6 : Infinity;
+      // Zeitskala = die Zeile mit den meisten "hh:00"-Beschriftungen. Uhrzeiten aus der
+      // Notizen-Spalte (z. B. "13:00" bei einem Gespraech) duerfen die Skala nicht verziehen.
+      const cand = block.filter(o => /^\d{2}:00$/.test(o.t) && o.y > h.y && o.y < h.y + 30 && o.x < notesX);
+      const byRow = {};
+      cand.forEach(o => { (byRow[Math.round(o.y / 3)] = byRow[Math.round(o.y / 3)] || []).push(o); });
+      const scaleRow = Object.values(byRow).sort((a, b) => b.length - a.length)[0] || [];
+      const labels = scaleRow.filter(o => parseInt(o.t, 10) <= 21).sort((a, b) => a.x - b.x);
       if (labels.length < 3) return;
       const first = labels[0], last = labels[labels.length - 1];
       const h0 = parseInt(first.t, 10), h1 = parseInt(last.t, 10);
       const perHour = (last.x - first.x) / (h1 - h0);
       if (!(perHour > 5)) return;
-      const notizen = block.find(o => o.t === "Notizen");
-      const notesX = notizen ? notizen.x - 6 : Infinity;
+      // Plausibilitaet: jede Beschriftung muss auf der Skala liegen, sonst lieber gar nichts uebernehmen
+      if (labels.some(o => Math.abs(first.x + (parseInt(o.t, 10) - h0) * perHour - o.x) > perHour * 0.25)) return;
       const toMin = x => Math.round((h0 + (x - first.x - 1.0) / perHour) * 2) / 2 * 60;
 
       const wl = block.filter(o => o.t.toUpperCase() === kz && o.x < notesX && o.y > h.y + 20);
