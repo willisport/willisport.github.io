@@ -30,9 +30,13 @@
 }
 @keyframes cascadeIn { from { opacity: 0; transform: translateY(18px) scale(.985); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
 
-/* Fokus */
-.tab-panel.fx-in.fxv-focus { animation: focusIn .7s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes focusIn { from { opacity: 0; filter: blur(18px) brightness(1.5); transform: scale(1.06); } to { opacity: 1; filter: none; transform: none; } }
+/* Fokus: Unschaerfe auf den Karten selbst, NICHT auf dem ganzen Panel.
+   Ein Filter auf dem Panel nimmt den Glas-Karten (backdrop-filter) den Hintergrund -> schwarzes Flackern.
+   "backwards" statt "both": nach dem Ende bleibt kein Filter/Transform haengen. */
+.tab-panel.fx-in.fxv-focus .page-head, .tab-panel.fx-in.fxv-focus .card, .tab-panel.fx-in.fxv-focus .day-col {
+  animation: focusIn .7s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+@keyframes focusIn { from { opacity: 0; filter: blur(14px) brightness(1.3); transform: scale(1.04); } to { opacity: 1; filter: blur(0) brightness(1); transform: none; } }
 
 /* Schieber */
 .tab-panel.fx-in.fxv-slide { animation: slideIn .5s cubic-bezier(.2, .8, .2, 1) both; }
