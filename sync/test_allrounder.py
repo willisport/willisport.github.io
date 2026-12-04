@@ -1123,3 +1123,19 @@ class PlyoAndEquipment(unittest.TestCase):
         days = day_of(w, "Ergo-Blöcke (leicht)")
         self.assertEqual(len(days), 1)
         self.assertIn(WD.index(days[0]), self.WORK)
+
+
+class WeekLabels(unittest.TestCase):
+    def test_pause_return_and_race_labels(self):
+        rest = [pl.iso(date(2026, 11, 30) + timedelta(days=k)) for k in range(8)]
+        raw = {"settings": {"restDays": rest, "returnWeeks": {"2026-12-14": 0.5, "2026-12-21": 0.7}},
+               "events": [{"id": "r", "date": "2027-01-23", "title": "Test Backyard Ultra (Probe)", "kind": "termin"}]}
+        weeks = plan(raw, start=date(2026, 11, 30), weeks=8)
+        lab = {k: w["meta"]["label"] for k, w in weeks.items()}
+        self.assertEqual(lab["2026-11-30"], "Pause · nur Mobility")
+        self.assertEqual(lab["2026-12-07"], "Wiedereinstieg · Woche 1 von 3")   # erste Woche nach der Pause
+        self.assertEqual(lab["2026-12-21"], "Wiedereinstieg · Woche 3 von 3")
+        self.assertNotIn("Wiedereinstieg", lab["2026-12-28"])
+        self.assertEqual(lab["2027-01-18"], "Wettkampfwoche · Test Backyard Ultra")
+        for w in lab.values():
+            self.assertNotIn("3 von 3 · Aufbau", w if w.startswith("Pause") else "")

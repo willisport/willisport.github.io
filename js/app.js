@@ -543,7 +543,7 @@ function weekPlanBarsSVG(weeks) {
 
 function weekPlanDetailText(wk) {
   if (!wk) return "";
-  const typeLabel = wk.weekType === "recovery" ? "Recovery-Woche" : "Aufbau-Woche";
+  const typeLabel = escapeHtml(wk.phaseLabel || (wk.weekType === "recovery" ? "Recovery-Woche" : "Aufbau-Woche"));
   const parts = [`<b>Woche ab ${escapeHtml(wk.label)}</b> – ${typeLabel}`];
   if (wk.note) parts.push(escapeHtml(wk.note));
   parts.push(`Geschätzt: ${wk.runHours}h Laufen, ${wk.bikeHours}h Rad, ${wk.strengthHours}h Kraft/Core`);

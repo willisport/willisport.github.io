@@ -1568,7 +1568,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         "timeMin": int(total_min),
         "zone2SharePct": 90 if params["phase"] in ("recovery", "taper", "erholung") else 82,
     }
-    label = phase_label(params)
+    label = week_label(monday, inputs, params)
     note_bits = []
     if any(c.kind == "krank" and not c.rest for c in ctxs):
         note_bits.append("Krankheit – Plan pausiert")
@@ -1624,6 +1624,77 @@ def phase_label(params: dict) -> str:
     if pos >= 3:
         return "Aufbau (statt Recovery-Woche)"
     return f"Woche {pos + 1} von 3 · Aufbau"
+
+
+def _pause_week(monday: date, inputs: dict) -> bool:
+    """Ganze Woche ohne Training (alle 7 Tage Ruhetag oder krank), z. B. die OP-Pause."""
+    rest = set((inputs["settings"].get("restDays") or []))
+    sick = inputs["sick"]
+    s_from, s_to = sick.get("from"), sick.get("to") or sick.get("_proj_to")
+    for k in range(7):
+        ds = iso(monday + timedelta(days=k))
+        if ds in rest or (s_from and s_to and s_from <= ds <= s_to):
+            continue
+        return False
+    return True
+
+
+def _return_week(monday: date, inputs: dict) -> bool:
+    """Wiedereinstieg: erste Woche nach einer Pause-Woche oder eine Woche aus returnWeeks."""
+    if _pause_week(monday, inputs):
+        return False
+    return iso(monday) in (inputs["settings"].get("returnWeeks") or {}) or _pause_week(monday - timedelta(days=7), inputs)
+
+
+RACE_WORDS = ("backyard", "ultra", "marathon", "wettkampf", "rennen")
+
+
+def _race_event(monday: date, inputs: dict) -> str | None:
+    """Kurzname eines Laufwettkampfs (Termin) in dieser Woche, z. B. die Generalprobe Last Light."""
+    end = iso(monday + timedelta(days=6))
+    for e in inputs.get("events") or []:
+        ds = str(e.get("date") or "")
+        title = str(e.get("title") or "")
+        if iso(monday) <= ds <= end and e.get("kind") in ("termin", "wettkampf") and any(w in title.lower() for w in RACE_WORDS):
+            return title.split(" (")[0].strip()
+    return None
+
+
+def _block(monday: date, member) -> tuple[int, int]:
+    """(Position ab 1, Laenge) des zusammenhaengenden Wochenblocks, zu dem monday gehoert."""
+    before = 0
+    while before < 8 and member(monday - timedelta(days=7 * (before + 1))):
+        before += 1
+    after = 0
+    while after < 8 and member(monday + timedelta(days=7 * (after + 1))):
+        after += 1
+    return before + 1, before + after + 1
+
+
+def week_label(monday: date, inputs: dict, params: dict) -> str:
+    """Ueberschrift der Woche, wie sie wirklich ist: Pause, Wiedereinstieg, Wettkampf, Recovery oder Aufbau-Woche n von m.
+    Der Aufbau wird ab der letzten Pause/Recovery-Woche gezaehlt, nicht stur im 4-Wochen-Raster."""
+    ph = params["phase"]
+    if _pause_week(monday, inputs):
+        return "Pause · nur Mobility"
+    if ph in ("taper", "wettkampf", "erholung"):
+        return phase_label(params)
+    if _return_week(monday, inputs):
+        pos, n = _block(monday, lambda m: _return_week(m, inputs))
+        return f"Wiedereinstieg · Woche {pos} von {n}" if n > 1 else "Wiedereinstieg nach der Pause"
+    race_ev = _race_event(monday, inputs)
+    if race_ev:
+        return "Wettkampfwoche · " + race_ev
+    if ph == "recovery":
+        if any(_race_event(monday - timedelta(days=7 * k), inputs) for k in (1, 2)):
+            return "Erholung nach dem Wettkampf"
+        return "Recovery-Woche"
+
+    def aufbau(m):
+        return (not _pause_week(m, inputs) and not _return_week(m, inputs)
+                and week_params(m, inputs)["phase"] == "aufbau")
+    pos, n = _block(monday, aufbau)
+    return f"Woche {pos} von {n} · Aufbau" if n > 1 else "Aufbau"
 
 
 def generate_plan(inputs_raw: dict | None, from_monday: date, to_date: date, today: date,

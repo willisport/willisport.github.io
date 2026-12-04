@@ -179,7 +179,7 @@ def build_upcoming_plan(
     out = []
     for i in range(weeks_ahead):
         wk_monday = this_monday + timedelta(weeks=i)
-        week_type, _ = week_type_and_label(plan, wk_monday)
+        week_type, week_label = week_type_and_label(plan, wk_monday)
         override = week_overrides.get(iso_date(wk_monday))
         hours = ((override or {}).get("meta") or {}).get("hours")
         if hours:
@@ -189,6 +189,7 @@ def build_upcoming_plan(
         out.append({
             "label": fmt_short(iso_date(wk_monday)),
             "weekType": week_type,
+            "phaseLabel": week_label,
             "isCurrent": i == 0,
             "runHours": run_h,
             "bikeHours": bike_h,
