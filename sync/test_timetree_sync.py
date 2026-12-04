@@ -35,8 +35,11 @@ class FakeApi:
         return {}
 
 
-def ev(date, hhmm, eid):
-    return {"uuid": eid, "start_at": tt.to_ms(date, hhmm), "end_at": tt.to_ms(date, hhmm) + 3600000, "all_day": False}
+def ev(date, hhmm, eid, title=None):
+    e = {"uuid": eid, "start_at": tt.to_ms(date, hhmm), "end_at": tt.to_ms(date, hhmm) + 3600000, "all_day": False}
+    if title is not None:
+        e["title"] = title
+    return e
 
 
 ENV = {"TIMETREE_EMAIL": "a@b.c", "TIMETREE_PASSWORD": "x"}
@@ -59,7 +62,7 @@ class Wanted(unittest.TestCase):
 class PlanChanges(unittest.TestCase):
     def test_existing_events_at_same_time_are_not_duplicated(self):
         wanted = tt.wanted_events(INPUTS, NOW)
-        create, delete = tt.plan_changes(wanted, [ev("2026-12-07", "15:00", "m1")], {})
+        create, delete = tt.plan_changes(wanted, [ev("2026-12-07", "15:00", "m1", "Willi (15:00-21:00)")], {})
         self.assertEqual([c["key"] for c in create], ["2026-12-14|09:00"])
         self.assertEqual(delete, [])
 
@@ -94,9 +97,32 @@ class LegacyShifts(unittest.TestCase):
         self.assertEqual(tt.plan_changes([], existing, {}, "2026-12-02", None)[1], [])
 
 
+class EndAndSameStart(unittest.TestCase):
+    def test_changed_end_time_replaces_entry(self):
+        inputs = {"shifts": {"2026-12-07": [{"start": "15:00", "end": "22:00"}]}}
+        wanted = tt.wanted_events(inputs, NOW)
+        existing = [ev("2026-12-07", "15:00", "old", "Willi (15:00-21:00)")]
+        create, delete = tt.plan_changes(wanted, existing, {}, "2026-12-02", "2026-12-07")
+        self.assertEqual([c["title"] for c in create], ["Willi (15:00-22:00)"])
+        self.assertEqual(delete, ["old"])
+
+    def test_shift_and_schulung_at_same_start_both_kept(self):
+        inputs = {"shifts": {"2026-12-14": [{"start": "09:00", "end": "15:00"}]},
+                  "events": [{"date": "2026-12-14", "title": "Seminar", "kind": "schule", "start": "09:00", "end": "17:00"}]}
+        wanted = tt.wanted_events(inputs, NOW)
+        self.assertEqual(sorted(w["title"] for w in wanted), ["Seminar", "Willi (09:00-15:00)"])
+        create, _ = tt.plan_changes(wanted, [ev("2026-12-14", "09:00", "s", "Seminar")], {}, "2026-12-02", "2026-12-14")
+        self.assertEqual([c["title"] for c in create], ["Willi (09:00-15:00)"])
+
+    def test_manual_schulung_entry_counts(self):
+        inputs = {"events": [{"date": "2026-12-22", "title": "Geräteschulung", "kind": "schule", "start": "14:00", "end": "17:30"}]}
+        create, _ = tt.plan_changes(tt.wanted_events(inputs, NOW), [ev("2026-12-22", "14:00", "x", "Geräteschulung 14-17:30")], {})
+        self.assertEqual(create, [])
+
+
 class Run(unittest.TestCase):
     def test_creates_missing_and_remembers_ids(self):
-        api = FakeApi([ev("2026-12-07", "15:00", "m1")])
+        api = FakeApi([ev("2026-12-07", "15:00", "m1", "Willi (15:00-21:00)")])
         out = tt.run(ENV, NOW, INPUTS, {}, lambda: api)
         self.assertEqual(out["created"], 1)
         self.assertEqual(api.created[0]["title"], "Seminar Fitnesstraining")
@@ -128,7 +154,7 @@ class Run(unittest.TestCase):
 
     def test_removed_shift_that_we_created_is_deleted(self):
         state = {"fingerprint": "alt", "created": {"mine": "2026-12-08|15:00"}}
-        api = FakeApi([ev("2026-12-08", "15:00", "mine"), ev("2026-12-07", "15:00", "m1"), ev("2026-12-14", "09:00", "m2")])
+        api = FakeApi([ev("2026-12-08", "15:00", "mine"), ev("2026-12-07", "15:00", "m1", "Willi (15:00-21:00)"), ev("2026-12-14", "09:00", "m2", "Seminar")])
         out = tt.run(ENV, NOW, INPUTS, state, lambda: api)
         self.assertEqual(api.deleted, ["mine"])
         self.assertEqual(out["state"]["created"], {})

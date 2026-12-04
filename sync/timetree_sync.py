@@ -32,7 +32,7 @@ TZ = ZoneInfo("Europe/Berlin")
 CALENDAR_ID = os.environ.get("TIMETREE_CALENDAR_ID", "1083213717")      # "Laurisch Arbeit"
 LABEL_ID = 3                                                            # blau
 HORIZON_DAYS = 120
-LOGIC_VERSION = 2          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
+LOGIC_VERSION = 3          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
 SHIFT_TITLE = re.compile(r"^Willi \((\d{2}:\d{2})-(\d{2}:\d{2})\)$")      # so heissen die Schicht-Eintraege (von uns angelegt)
 RETRY_AFTER_HOURS = 6
 
@@ -55,14 +55,14 @@ def wanted_events(inputs: dict, today: datetime, horizon_days: int = HORIZON_DAY
             continue
         for sh in shifts or []:
             if _hm_ok(sh.get("start")) and _hm_ok(sh.get("end")):
-                out[f"{d}|{sh['start']}"] = {"key": f"{d}|{sh['start']}", "date": d, "start": sh["start"], "end": sh["end"],
+                out[f"{d}|{sh['start']}|shift"] = {"key": f"{d}|{sh['start']}", "date": d, "start": sh["start"], "end": sh["end"],
                                              "title": f"Willi ({sh['start']}-{sh['end']})", "kind": "shift"}
     for ev in inputs.get("events") or []:
         d = ev.get("date") or ""
         if ev.get("kind") != "schule" or not (first <= d <= last):
             continue
         if _hm_ok(ev.get("start")) and _hm_ok(ev.get("end")):
-            out[f"{d}|{ev['start']}"] = {"key": f"{d}|{ev['start']}", "date": d, "start": ev["start"], "end": ev["end"],
+            out[f"{d}|{ev['start']}|schule"] = {"key": f"{d}|{ev['start']}", "date": d, "start": ev["start"], "end": ev["end"],
                                          "title": str(ev.get("title") or "Schulung")[:120], "kind": "schule"}
     return [out[k] for k in sorted(out)]
 
@@ -96,17 +96,30 @@ def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today:
     ab heute und nur bis zum letzten Tag, den der Plan kennt (so bleibt alles dahinter unangetastet).
     Alles andere (Familie, Termine von Hand, Schulungen) wird nie geloescht."""
     wanted_keys = {w["key"] for w in wanted}
-    have = {_event_key(e) for e in existing} - {None}
-    to_create = [w for w in wanted if w["key"] not in have]
+    wanted_shifts = {(w["key"], w["title"]) for w in wanted if w["kind"] == "shift"}
+    by_key = {}
+    for e in existing:
+        k = _event_key(e)
+        if k:
+            by_key.setdefault(k, []).append(str(e.get("title") or ""))
+
+    def satisfied(w):
+        titles = by_key.get(w["key"], [])
+        if w["kind"] == "shift":                        # Schicht nur mit genau passender Zeit im Titel (auch das Ende)
+            return w["title"] in titles
+        return any(not SHIFT_TITLE.match(t) for t in titles)   # Schulung: irgendein Nicht-Schicht-Eintrag zur selben Zeit
+
+    to_create = [w for w in wanted if not satisfied(w)]
     existing_ids = {str(_event_id(e)) for e in existing if _event_id(e)}
     to_delete = [eid for eid, key in (created or {}).items() if key not in wanted_keys and eid in existing_ids]
     if today and last_date:
         for e in existing:
             key, eid = _event_key(e), _event_id(e)
-            if not key or not eid or str(eid) in to_delete or key in wanted_keys:
+            if not key or not eid or str(eid) in to_delete:
                 continue
+            title = str(e.get("title") or "")
             day = key.split("|")[0]
-            if today <= day <= last_date and SHIFT_TITLE.match(str(e.get("title") or "")):
+            if today <= day <= last_date and SHIFT_TITLE.match(title) and (key, title) not in wanted_shifts:
                 to_delete.append(str(eid))
     return to_create, to_delete
 
@@ -171,6 +184,8 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
         existing = api._get_events(CALENDAR_ID)
         last_date = max([d for d, sh in (inputs or {}).get("shifts", {}).items() if sh] or [None]) if (inputs or {}).get("shifts") else None
         to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date)
+        summary["checked"] = len(wanted)
+        summary["present"] = len(wanted) - len(to_create)
         if dry_run:
             summary["created"], summary["deleted"] = len(to_create), len(to_delete)
             summary["skipped"] = "Probelauf"
@@ -226,7 +241,8 @@ def main() -> int:
     elif result["skipped"] and result["skipped"] != "Probelauf":
         print(f"TimeTree: uebersprungen ({result['skipped']})")
     else:
-        print(f"TimeTree: {result['created']} angelegt, {result['deleted']} entfernt" + (f" · {result.get('plan')}" if result.get("plan") else ""))
+        print(f"TimeTree: {result.get('checked', 0)} Schichten/Schulungen geprueft, {result.get('present', 0)} waren schon da, "
+              f"{result['created']} angelegt, {result['deleted']} entfernt" + (f" · {result.get('plan')}" if result.get("plan") else ""))
     save_state(dek, result["state"])
     return 0
 
