@@ -163,7 +163,10 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
       const yBot = hi + 1 < headers.length ? headers[hi + 1].y - 3 : Infinity;
       const block = its.filter(o => o.y >= yTop && o.y < yBot);
       const notizen = block.find(o => o.t === "Notizen");
-      const notesX = notizen ? notizen.x - 6 : Infinity;
+      // Notizen-Spalte beginnt direkt hinter der "23"-Spalte; lange, zentrierte Woerter
+      // ("Geraeteschulung") ragen links ueber die Ueberschrift "Notizen" hinaus.
+      const col23 = notizen ? block.find(o => o.t === "23" && Math.abs(o.y - notizen.y) < 3 && o.x < notizen.x) : null;
+      const notesX = col23 ? col23.x + 8 : (notizen ? notizen.x - 14 : Infinity);
       // Zeitskala = die Zeile mit den meisten "hh:00"-Beschriftungen. Uhrzeiten aus der
       // Notizen-Spalte (z. B. "13:00" bei einem Gespraech) duerfen die Skala nicht verziehen.
       const cand = block.filter(o => /^\d{2}:00$/.test(o.t) && o.y > h.y && o.y < h.y + 30 && o.x < notesX);
@@ -201,10 +204,11 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
       const noteItems = block.filter(o => o.x >= notesX && o.y > h.y + 14 && o.t !== "Notizen");
       const lineMap = {};
       noteItems.forEach(o => { (lineMap[Math.round(o.y / 4)] = lineMap[Math.round(o.y / 4)] || []).push(o); });
-      const notes = Object.keys(lineMap).map(Number).sort((a, b) => a - b)
-        .map(k => lineMap[k].sort((a, b) => a.x - b.x).map(o => o.t).join(" "));
+      const lineKeys = Object.keys(lineMap).map(Number).sort((a, b) => a - b);
+      const notes = lineKeys.map(k => lineMap[k].sort((a, b) => a.x - b.x).map(o => o.t).join(" "));
+      const noteYs = lineKeys.map(k => Math.min(...lineMap[k].map(o => o.y)));
 
-      days.push({ date: h.date, shifts, notes, ...dpInterpretNotes(notes, kz) });
+      days.push({ date: h.date, shifts, notes, ...dpInterpretNotes(notes, kz, noteYs) });
     });
   });
   days.sort((a, b) => a.date.localeCompare(b.date));
@@ -213,16 +217,19 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
 
 /** Zeitspanne aus einer Notizzeile: "9:00-13:00" oder nur Stunden wie "8-12 Steg" / "13-17". */
 function dpParseRange(line) {
-  let m = line.match(/(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})/);
-  if (m) return { start: `${dpPad(+m[1])}:${m[2]}`, end: `${dpPad(+m[3])}:${m[4]}` };
-  m = line.match(/^(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)/);
-  if (m && +m[1] >= 5 && +m[2] > +m[1] && +m[2] <= 24) return { start: `${dpPad(+m[1])}:00`, end: `${dpPad(+m[2] % 24)}:00` };
-  return null;
+  // "9:00-13:00", "14-17:30", "8-12:00", "8-12 Steg"; ohne Doppelpunkt nur am Zeilenanfang (sonst koennten Daten passen)
+  const m = line.match(/(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?(?![\d.])/);
+  if (!m) return null;
+  const hasColon = m[2] !== undefined || m[4] !== undefined;
+  if (!hasColon && m.index !== 0) return null;
+  const s = +m[1] * 60 + +(m[2] || 0), e = +m[3] * 60 + +(m[4] || 0);
+  if (+m[1] < 5 || +m[3] > 24 || e <= s) return null;
+  return { start: `${dpPad(+m[1])}:${m[2] || "00"}`, end: `${dpPad(+m[3] % 24)}:${m[4] || "00"}` };
 }
 
 /** Notizen der Spalte rechts auswerten - nur Zeilen, die das eigene Kürzel enthalten.
     Ein Termin-Block steht je nach Layout als "Titel / Zeit / Kürzel" oder "Zeit / Kürzel / Titel". */
-function dpInterpretNotes(lines, kz) {
+function dpInterpretNotes(lines, kz, ys) {
   const kzRe = new RegExp(`(^|[^A-ZÄÖÜa-zäöü])${kz}([^A-ZÄÖÜa-zäöü]|$)`, "i");
   const kuerzelOnly = /^([A-ZÄÖÜ]{2,3}[\s,\-/]*)+$/;
   const startsWithKuerzel = /^[A-ZÄÖÜ]{2,3}(\s|$)/;
@@ -230,10 +237,38 @@ function dpInterpretNotes(lines, kz) {
   let status = null;
   lines.forEach((line, k) => {
     if (!kzRe.test(line)) return;
+    if (/krank/i.test(line)) { status = "krank"; return; }
     if (/frei/i.test(line)) { status = status || "frei"; return; }
     if (/urlaub|\burl\b/i.test(line)) { status = "urlaub"; return; }
-    if (/\buni\b/i.test(line)) { if (status !== "urlaub") status = "uni"; return; }
-    // Zeitspanne direkt vor der Kürzel-Zeile (bis zu 3 Zeilen davor)
+    if (/\buni\b/i.test(line)) { if (status !== "urlaub" && status !== "krank") status = "uni"; return; }
+    if (ys && ys.length === lines.length) {
+      // Eintraege anhand der Zeilenabstaende trennen: Zeilen eines Eintrags liegen ca. 9 pt
+      // auseinander, zwischen zwei Eintraegen ist eine Leerzeile (>= 18 pt). So ist egal, ob die
+      // Zeit vor oder hinter dem Kuerzel steht ("WL,JA / Geraeteschulung / 14-17:30").
+      let a = k, b = k;
+      while (a > 0 && ys[a] - ys[a - 1] < 13) a--;
+      while (b < lines.length - 1 && ys[b + 1] - ys[b] < 13) b++;
+      const group = lines.slice(a, b + 1);
+      const isKz = l => kuerzelOnly.test(l) || startsWithKuerzel.test(l);
+      const rangeLine = group.find(l => dpParseRange(l));
+      const timeLine = rangeLine ? null : (group.find(l => /^\d{1,2}:\d{2}$/.test(l.trim()))
+        || (group.find(l => /(^|\s)\d{1,2}:\d{2}$/.test(l.trim())) || "").trim().split(/\s+/).pop() || null);
+      const title = group.filter(l => !isKz(l) && !dpParseRange(l) && !/^\d{1,2}:\d{2}$/.test(l.trim()))
+        .join(" ").replace(/\s+/g, " ").trim();
+      const kind = /schul|seminar|uni|verkauf|steg/i.test(title) ? "schule" : "termin";
+      if (rangeLine) {
+        const r = dpParseRange(rangeLine);
+        events.push({ title: title || "Termin laut Dienstplan", kind, start: r.start, end: r.end });
+      } else if (timeLine) {
+        const [hh, mm] = timeLine.trim().split(":").map(Number);
+        events.push({ title: (title || "Termin laut Dienstplan") + " (Ende nicht angegeben)", kind,
+          start: `${dpPad(hh)}:${dpPad(mm)}`, end: dpMinToHm(hh * 60 + mm + 180) });
+      } else if (/schul|seminar/i.test(title)) {
+        if (status !== "urlaub" && status !== "krank") status = "uni";
+      }
+      return;
+    }
+    // Ohne Zeilenpositionen (alte Aufrufe): Zeitspanne direkt vor der Kuerzel-Zeile (bis zu 3 Zeilen davor)
     let rangeIdx = -1;
     for (let j = k - 1; j >= Math.max(0, k - 3); j--) {
       if (dpParseRange(lines[j])) { rangeIdx = j; break; }
