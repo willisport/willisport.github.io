@@ -8,7 +8,7 @@
 <!-- Firewall fuer die Seite selbst: nur eigene Dateien duerfen als Skript/Style laufen, nur diese drei bekannten
      Adressen (GitHub, Sync-Worker) duerfen Daten senden/empfangen. Fremder Code (z. B. eingeschleust ueber einen
      Link oder eine fremde Werbe-/Tracking-Datei) wird vom Browser blockiert, bevor er ueberhaupt laeuft. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://basis-sync-worker.willi-laurisch.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.3.289/; worker-src 'self' blob: https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.3.289/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.3.289/ https://api.github.com https://raw.githubusercontent.com https://basis-sync-worker.willi-laurisch.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="same-origin">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,12 +18,12 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Willis Dashboard</title>
-<link rel="stylesheet" href="css/styles.css?v=20261203j">
-<link rel="stylesheet" href="css/glow.css?v=20261203j">
-<link rel="stylesheet" href="css/fx-extra.css?v=20261203j">
-<link rel="stylesheet" href="css/extras.css?v=20261203j">
-<link rel="stylesheet" href="css/theme.css?v=20261203j">
-<script src="js/theme.js?v=20261203j"></script>
+<link rel="stylesheet" href="css/styles.css?v=20261204a">
+<link rel="stylesheet" href="css/glow.css?v=20261204a">
+<link rel="stylesheet" href="css/fx-extra.css?v=20261204a">
+<link rel="stylesheet" href="css/extras.css?v=20261204a">
+<link rel="stylesheet" href="css/theme.css?v=20261204a">
+<script src="js/theme.js?v=20261204a"></script>
 </head>
 <body>
 
@@ -115,22 +115,22 @@
 <div id="sync-panel" class="sync-panel" hidden></div>
 <div id="sync-status" class="sync-status" hidden></div>
 
-<script src="js/auth.js?v=20261203j"></script>
-<script src="js/merge.js?v=20261203j"></script>
-<script src="js/app.js?v=20261203j"></script>
-<script src="js/plan.js?v=20261203j"></script>
-<script src="js/plan-ui.js?v=20261203j"></script>
-<script src="js/plan-views.js?v=20261203j"></script>
-<script src="js/plan-extras.js?v=20261203j"></script>
-<script src="js/plan-command.js?v=20261203j"></script>
-<script src="js/exercise-anim.js?v=20261203j"></script>
-<script src="js/exercise-anim-lib.js?v=20261203j"></script>
-<script src="js/nutrition-meals.js?v=20261203j"></script>
-<script src="js/nutrition.js?v=20261203j"></script>
-<script src="js/checkin.js?v=20261203j"></script>
-<script src="js/settings.js?v=20261203j"></script>
-<script src="js/charts-fx.js?v=20261203j"></script>
-<script src="js/fx.js?v=20261203j"></script>
-<script src="js/sw-register.js?v=20261203j"></script>
+<script src="js/auth.js?v=20261204a"></script>
+<script src="js/merge.js?v=20261204a"></script>
+<script src="js/app.js?v=20261204a"></script>
+<script src="js/plan.js?v=20261204a"></script>
+<script src="js/plan-ui.js?v=20261204a"></script>
+<script src="js/plan-views.js?v=20261204a"></script>
+<script src="js/plan-extras.js?v=20261204a"></script>
+<script src="js/plan-command.js?v=20261204a"></script>
+<script src="js/exercise-anim.js?v=20261204a"></script>
+<script src="js/exercise-anim-lib.js?v=20261204a"></script>
+<script src="js/nutrition-meals.js?v=20261204a"></script>
+<script src="js/nutrition.js?v=20261204a"></script>
+<script src="js/checkin.js?v=20261204a"></script>
+<script src="js/settings.js?v=20261204a"></script>
+<script src="js/charts-fx.js?v=20261204a"></script>
+<script src="js/fx.js?v=20261204a"></script>
+<script src="js/sw-register.js?v=20261204a"></script>
 </body>
 </html>
