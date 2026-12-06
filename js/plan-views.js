@@ -222,7 +222,7 @@ function futureWeekDays(monday, data) {
     const src = (wk.days || {})[wd] || { focus: "", units: [] };
     const date = isoAddDays(monday, i);
     const units = JSON.parse(JSON.stringify(src.units || [])).map(u => ({
-      ...u, status: past ? (((ovAll[date] || {}).units || {})[u.name] || u.status || "planned") : "planned", homeWeekday: wd,
+      ...u, status: past ? (((ovAll[date] || {}).units || {})[u.name] || u.status || "planned") : ((((ovAll[date] || {}).units || {})[u.name] === "skipped") ? "skipped" : "planned"), homeWeekday: wd,
     }));
     return { weekday: wd, date, focus: src.focus || "", units, fallbackNote: src.fallbackNote };
   });

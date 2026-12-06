@@ -322,10 +322,10 @@ function moveSelectHtml(u, currentDate, weekDays, weekStart) {
   return `<select class="move-select" data-week-start="${weekStart}" data-home-weekday="${u.homeWeekday}" data-move-unit="${escapeHtml(u.name)}" title="Einheit auf anderen Tag verschieben">${options}</select>`;
 }
 
-function autoMoveButtonHtml(u) {
+function autoMoveButtonHtml(u, weekStart) {
   if (!canEdit()) return "";
   return `<button class="btn-small auto-move-btn" type="button" style="padding:6px 9px; font-size:12px;"
-    data-auto-weekday="${u.homeWeekday}" data-auto-unit="${escapeHtml(u.name)}"
+    data-auto-week="${escapeHtml(weekStart || "")}" data-auto-weekday="${u.homeWeekday}" data-auto-unit="${escapeHtml(u.name)}"
     title="Automatisch auf einen sinnvollen Tag verschieben – oder streichen, falls keiner passt">🪄</button>`;
 }
 
@@ -345,35 +345,111 @@ function showToast(html, ms = 7000) {
  * der geringsten bestehenden Last. Findet sich nichts Sinnvolles, wird die
  * Einheit stattdessen als "abgelehnt" markiert statt sie irgendwo reinzuquetschen.
  */
-function autoRescheduleUnit(homeWeekday, unitName) {
+/* ---------- Zauberstab: Einheit automatisch auf einen sinnvollen Tag verschieben ----------
+   Funktioniert in der aktuellen Woche UND in der Wochenvorschau.
+   Studio-Einheiten (Stairmaster, Kraft, EMOM, Core …) landen bevorzugt an einem Tag,
+   an dem du sowieso im Studio bist (andere Studio-Einheit oder Schicht) – direkt davor/danach. */
+
+const GYM_UNIT_RE = /Studio|Stairmaster|Rückwärtsgehen|Laufband|Ergo|Rudern|Seilspringen|Sprung/i;
+function isGymUnit(u) {
+  if (!u || /Mobility/i.test(u.name || "")) return false;
+  if (u.type === "kraft" || u.type === "emom" || u.type === "core") return true;
+  return GYM_UNIT_RE.test(`${u.name || ""} ${u.detail || ""}`);
+}
+
+function unitStartMin(u) {
+  const t = unitTimeInfo(u).time;
+  return t ? hmToMin(t) : null;
+}
+
+function shiftIntervalsFor(dateStr) {
+  return agendaItemsFor(dateStr)
+    .filter(it => it.kind === "arbeit" && it.start && it.end)
+    .map(it => [hmToMin(it.start), hmToMin(it.end)]);
+}
+
+function isRestLikeDay(day) {
+  return /Ruhetag|kein Training|Prüfung|Pause/i.test(day.focus || "");
+}
+
+/** Startzeit (Minuten) für eine Studio-Einheit direkt neben den anderen Studio-Einheiten bzw. der Schicht – oder null. */
+function gymSlotFor(day, unit) {
+  const dur = unit.plannedDurationMin || 15;
+  const DAY_START = 6 * 60, DAY_END = 22 * 60;
+  const shifts = shiftIntervalsFor(day.date);
+  const units = day.units.filter(u => u.name !== unit.name);
+  const taken = units.map(u => { const s = unitStartMin(u); return s == null ? null : [s, s + (u.plannedDurationMin || 15)]; }).filter(Boolean);
+  const blocked = [...shifts, ...taken];
+  const free = (s) => s >= DAY_START && s + dur <= DAY_END && !blocked.some(([a, b]) => s < b && s + dur > a);
+  const round5 = (m) => Math.ceil(m / 5) * 5;
+  const anchors = [];
+  const gym = units.filter(u => isGymUnit(u) && unitStartMin(u) != null).sort((x, y) => unitStartMin(x) - unitStartMin(y));
+  if (gym.length) {
+    const last = gym[gym.length - 1], first = gym[0];
+    anchors.push(round5(unitStartMin(last) + (last.plannedDurationMin || 15)));   // direkt danach
+    anchors.push(unitStartMin(first) - dur);                                      // direkt davor
+  }
+  shifts.forEach(([s, e]) => { anchors.push(e); anchors.push(s - dur); });        // direkt nach / vor der Schicht (Studio = Arbeitsplatz)
+  const hit = anchors.find(free);
+  return hit == null ? null : hit;
+}
+
+function autoRescheduleUnit(homeWeekday, unitName, weekStartArg) {
   if (!APP_DATA) return;
   const data = APP_DATA;
-  const weekStart = data.week.startDate;
+  const weekStart = weekStartArg || data.week.startDate;
   const todayDate = data.today.date;
+  const days = weekStart === data.week.startDate ? data.week.days
+    : (typeof futureWeekDays === "function" ? futureWeekDays(weekStart, data) : null);
+  if (!days) {
+    showToast(`<div class="title">Nicht möglich</div><div>Für diese Woche gibt es noch keinen Plan.</div>`);
+    return;
+  }
 
   let currentDay = null, unit = null;
-  data.week.days.forEach(d => {
+  days.forEach(d => {
     const found = d.units.find(u => u.name === unitName && u.homeWeekday === homeWeekday);
     if (found) { currentDay = d; unit = found; }
   });
-  if (!unit || !currentDay) return;
+  if (!unit || !currentDay) {
+    showToast(`<div class="title">Nicht gefunden</div><div>„${escapeHtml(unitName)}" steht nicht mehr in dieser Woche. Seite neu laden und nochmal versuchen.</div>`);
+    return;
+  }
 
-  const candidates = data.week.days.filter(d => d.date >= todayDate && d.date !== currentDay.date);
-  let best = null, bestScore = Infinity;
-  candidates.forEach(d => {
-    if (d.units.some(u => u.keySession)) return;
-    let score = d.units.length;
-    if (d.units.some(u => u.type === unit.type && u.tag === "pflicht")) score += 10;
-    if (score < bestScore) { bestScore = score; best = d; }
+  const gymUnit = isGymUnit(unit);
+  let best = null, bestScore = Infinity, bestTime = null;
+  days.forEach(d => {
+    if (d.date < todayDate || d.date === currentDay.date) return;
+    if (isRestLikeDay(d)) return;
+    if (d.units.some(u => u.name === unitName)) return;
+    if (unit.tag === "pflicht" && d.units.some(u => u.keySession)) return;
+    if (unit.tag === "pflicht" && d.units.some(u => u.type === unit.type && u.tag === "pflicht")) return;
+    let time = null, score = d.units.length;
+    if (gymUnit) {
+      const slot = gymSlotFor(d, unit);
+      if (slot == null) return;
+      time = minToHm(slot);
+      const inGym = d.units.some(u => u.name !== unitName && isGymUnit(u)) || shiftIntervalsFor(d.date).length > 0;
+      if (inGym) score -= 20;                    // da bist du sowieso im Studio
+    } else {
+      time = suggestTimeForDay(d.date, unit);
+      if (!time) return;
+    }
+    if (d.units.some(u => u.keySession)) score += 5;   // neben einer Key-Einheit nur, wenn nichts Besseres frei ist
+    if (score < bestScore) { bestScore = score; best = d; bestTime = time; }
   });
 
-  if (!best || bestScore >= 10) {
+  if (!best) {
     setUnitOverride(currentDay.date, unitName, "skipped");
-    showToast(`<div class="title">Kein guter Tag gefunden</div><div>An den restlichen Tagen ist schon eine Pflicht-Einheit vom gleichen Typ geplant – „${escapeHtml(unitName)}" wurde für diese Woche als abgelehnt markiert, statt sie irgendwo reinzuquetschen.</div>`);
+    showToast(`<div class="title">Kein guter Tag gefunden</div><div>An keinem anderen Tag dieser Woche passt „${escapeHtml(unitName)}" sinnvoll rein – darum für diese Woche gestrichen statt reingequetscht.</div>`);
   } else {
-    setMoveOverride(weekStart, homeWeekday, unitName, best.date);
-    const time = retimeMovedUnit(weekStart, homeWeekday, unitName, best.date, false);
-    showToast(`<div class="title">Automatisch verschoben</div><div>„${escapeHtml(unitName)}" → ${best.weekday} (${fmtDateShort(best.date)})${time ? `, ${time} Uhr – passend zu Dienstplan &amp; Terminen` : " – dort war im Vergleich am wenigsten los"}.</div>`);
+    // eine evtl. alte Uhrzeit am bisherigen Tag entfernen
+    setTimeOverride(currentDay.date, unitName, "");
+    const isHome = isoAddDays(weekStart, WD_NAMES.indexOf(homeWeekday)) === best.date;
+    setMoveOverride(weekStart, homeWeekday, unitName, isHome ? null : best.date);
+    setTimeOverride(best.date, unitName, bestTime || "");
+    const why = gymUnit && bestScore < 0 ? "an dem Tag bist du sowieso im Studio" : "passend zu Dienstplan &amp; Terminen";
+    showToast(`<div class="title">Automatisch verschoben</div><div>„${escapeHtml(unitName)}" → ${best.weekday} (${fmtDateShort(best.date)})${bestTime ? `, ${bestTime} Uhr` : ""} – ${why}.</div>`);
   }
   renderAll();
 }
@@ -617,7 +693,7 @@ function unitAccordionHtml(u, dateStr, opts = {}) {
   const key = `${dateStr}|${u.name}`;
   const showControls = opts.weekDays && opts.controls !== false && canEdit();
   const controls = showControls
-    ? `<div class="uacc-controls">${timeOverrideHtml(u, dateStr)}${u.isExtra ? "" : moveSelectHtml(u, dateStr, opts.weekDays, opts.weekStart)}${u.isExtra ? "" : autoMoveButtonHtml(u)}</div>`
+    ? `<div class="uacc-controls">${timeOverrideHtml(u, dateStr)}${u.isExtra ? "" : moveSelectHtml(u, dateStr, opts.weekDays, opts.weekStart)}${u.isExtra ? "" : autoMoveButtonHtml(u, opts.weekStart)}</div>`
     : "";
   const chips = `${u.keySession ? '<span class="unit-key-badge">Key</span>' : ""}${u.planLabel ? `<span class="unit-key-badge" style="color:var(--sky-400);">${escapeHtml(u.planLabel)}</span>` : ""}${info.note ? `<span class="uacc-chip">${escapeHtml(info.note)}</span>` : ""}${u.tag === "bonus" ? '<span class="uacc-chip">optional</span>' : ""}`;
   return `
@@ -768,7 +844,7 @@ function setupInteractions() {
 
     const autoBtn = e.target.closest(".auto-move-btn");
     if (autoBtn) {
-      autoRescheduleUnit(autoBtn.dataset.autoWeekday, autoBtn.dataset.autoUnit);
+      autoRescheduleUnit(autoBtn.dataset.autoWeekday, autoBtn.dataset.autoUnit, autoBtn.dataset.autoWeek);
       return;
     }
 
@@ -1834,7 +1910,7 @@ function swapSuggestionHtml(sug, issueNumber) {
 
 function dayContextHtml(day) {
   const unitsHtml = day.units.length
-    ? day.units.map(u => `<div class="day-mini-unit"><span style="flex:1;">${escapeHtml(u.name)}${u.keySession ? ' <span class="unit-key-badge">Key</span>' : ""}</span>${moveSelectHtml(u, day.date, APP_DATA.week.days, APP_DATA.week.startDate)}${autoMoveButtonHtml(u)}</div>`).join("")
+    ? day.units.map(u => `<div class="day-mini-unit"><span style="flex:1;">${escapeHtml(u.name)}${u.keySession ? ' <span class="unit-key-badge">Key</span>' : ""}</span>${moveSelectHtml(u, day.date, APP_DATA.week.days, APP_DATA.week.startDate)}${autoMoveButtonHtml(u, APP_DATA.week.startDate)}</div>`).join("")
     : `<div class="card-note">Nichts geplant.</div>`;
   return `
     <div style="margin-top:8px; padding:10px; border-radius:8px; background:var(--surface-2);">
