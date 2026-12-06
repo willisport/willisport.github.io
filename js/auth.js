@@ -340,7 +340,8 @@ function setupAutoRefresh(onData) {
     const ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;   // gerade am Tippen
     const newDay = !!(APP_DATA.today && APP_DATA.today.date !== localIso());
-    if (!newDay && Date.now() - lastLoad < 15 * 60000) return;
+    const ageMin = APP_DATA.syncedAt ? (Date.now() - new Date(APP_DATA.syncedAt).getTime()) / 60000 : Infinity;
+    if (!newDay && ageMin < AUTO_SYNC_MIN && Date.now() - lastLoad < 15 * 60000) return;
     busy = true;
     try {
       const data = await decryptDataFile(CURRENT_DEK, await fetchFreshFile("data/training-data.enc.json"));
@@ -350,16 +351,26 @@ function setupAutoRefresh(onData) {
         onData(data);
         showSyncStatus(data.syncedAt);
       }
-      if (data.today && data.today.date !== localIso()) {
-        let done = false;
-        try { done = sessionStorage.getItem("autoSyncDay") === localIso(); sessionStorage.setItem("autoSyncDay", localIso()); } catch { /* ignore */ }
-        if (!done) runHostedSync(onData, null).catch(() => { /* naechster Versuch beim naechsten Mal */ });
+      // GitHub startet den Zeitplan nur alle paar Stunden -> ist die Seite offen und sind die Daten
+      // aelter als 30 min (oder ein neuer Tag), stoesst die Seite den Sync selbst an.
+      // Hoechstens alle 25 min (geraeteweit, auch ueber mehrere Tabs).
+      const dataAge = data.syncedAt ? (Date.now() - new Date(data.syncedAt).getTime()) / 60000 : Infinity;
+      const stale = dataAge >= AUTO_SYNC_MIN || (data.today && data.today.date !== localIso());
+      if (stale && CURRENT_ROLE === "owner") {
+        let last = 0;
+        try { last = Number(localStorage.getItem("autoSyncAt") || 0); } catch { /* ignore */ }
+        if (Date.now() - last > 25 * 60000) {
+          try { localStorage.setItem("autoSyncAt", String(Date.now())); } catch { /* ignore */ }
+          runHostedSync(onData, null).catch(() => { /* naechster Versuch beim naechsten Mal */ });
+        }
       }
     } catch { /* offline o. ae. - beim naechsten Mal wieder */ } finally { busy = false; }
   };
   document.addEventListener("visibilitychange", check);
   setInterval(check, 5 * 60000);
+  setTimeout(check, 4000);                      // auch direkt nach dem Oeffnen pruefen
 }
+const AUTO_SYNC_MIN = 30;
 
 /** Frische Dateiversion holen: raw.githubusercontent mit Cache-Buster (kein Rate-Limit),
     erst danach die GitHub-API (60 Anfragen/Stunde ohne Login - deshalb nur als Reserve). */
