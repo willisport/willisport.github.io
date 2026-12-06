@@ -329,6 +329,41 @@ function autoMoveButtonHtml(u, weekStart) {
     title="Automatisch auf einen sinnvollen Tag verschieben – oder streichen, falls keiner passt">🪄</button>`;
 }
 
+/* ---------- Gewicht von Hand eintragen (vorübergehend statt Waage) ----------
+   Gespeichert in overrides __plan.bodyWeights {"YYYY-MM-DD": kg}; der Sync übernimmt es wie eine Messung. */
+
+function manualWeightToday(dateStr) {
+  const bw = (((loadOverrides() || {}).__plan || {}).bodyWeights) || {};
+  const v = Number(bw[dateStr]);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+function bodyWeightRowHtml(dateStr) {
+  if (!canEdit() || typeof CURRENT_ROLE === "undefined" || CURRENT_ROLE !== "owner") return "";
+  const cur = manualWeightToday(dateStr);
+  return `
+    <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line, #ffffff22); display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <span class="card-note">Gewicht heute:</span>
+      <input id="bw-input" class="text-input" type="text" inputmode="decimal" placeholder="z. B. 82,4" value="${cur != null ? String(cur).replace(".", ",") : ""}" style="flex:0 0 100px; padding:7px 10px;" />
+      <span class="card-note">kg</span>
+      <button class="btn-small bw-save-btn" type="button" data-bw-date="${escapeHtml(dateStr)}">${cur != null ? "Ändern" : "Eintragen"}</button>
+    </div>`;
+}
+
+function saveBodyWeight(dateStr) {
+  const input = document.getElementById("bw-input");
+  if (!input) return;
+  const kg = Math.round(parseFloat(String(input.value).replace(",", ".")) * 10) / 10;
+  if (!Number.isFinite(kg) || kg < 30 || kg > 250) {
+    showToast(`<div class="title">Gewicht prüfen</div><div>Bitte eine Zahl in kg eingeben, z. B. 82,4.</div>`);
+    return;
+  }
+  applyPlanChange(`Gewicht ${String(kg).replace(".", ",")} kg eingetragen`, plan => {
+    plan.bodyWeights = plan.bodyWeights || {};
+    plan.bodyWeights[dateStr] = kg;
+  });
+}
+
 function showToast(html, ms = 7000) {
   const panel = document.getElementById("sync-panel");
   if (!panel) return;
@@ -842,6 +877,9 @@ function setupInteractions() {
 
     if (typeof CURRENT_ROLE !== "undefined" && CURRENT_ROLE === "viewer") return;
 
+    const bwBtn = e.target.closest(".bw-save-btn");
+    if (bwBtn) { saveBodyWeight(bwBtn.dataset.bwDate); return; }
+
     const autoBtn = e.target.closest(".auto-move-btn");
     if (autoBtn) {
       autoRescheduleUnit(autoBtn.dataset.autoWeekday, autoBtn.dataset.autoUnit, autoBtn.dataset.autoWeek);
@@ -853,6 +891,13 @@ function setupInteractions() {
     const current = ["done", "skipped", "planned"].find(s => dot.classList.contains(s)) || "planned";
     setUnitOverride(dot.dataset.toggleDate, dot.dataset.toggleUnit, STATUS_CYCLE[current]);
     if (PRISTINE_DATA) renderAll();
+  });
+
+  document.body.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target && e.target.id === "bw-input") {
+      const b = document.querySelector(".bw-save-btn");
+      if (b) saveBodyWeight(b.dataset.bwDate);
+    }
   });
 
   document.body.addEventListener("change", (e) => {
@@ -1070,9 +1115,10 @@ function renderHeute(data) {
         <div class="card">
           <div class="card-head"><span class="card-title">Körperwerte</span></div>
           <div class="stat-row">
-            <div class="stat"><span class="stat-value xl">${fmtVal(t.body.weightKg)}<span class="unit">kg</span></span><span class="stat-label">Gewicht</span></div>
+            <div class="stat"><span class="stat-value xl">${fmtVal(manualWeightToday(t.date) ?? t.body.weightKg)}<span class="unit">kg</span></span><span class="stat-label">Gewicht${manualWeightToday(t.date) != null ? " (eingetragen)" : ""}</span></div>
             <div class="stat"><span class="stat-value xl">${fmtVal(t.body.vo2max)}</span><span class="stat-label">VO2max</span></div>
           </div>
+          ${bodyWeightRowHtml(t.date)}
           ${t.steps !== undefined && t.steps !== null ? `
           <div style="margin-top:14px;">
             ${progressBar({ name: "Schritte heute", value: t.steps, target: t.stepGoal || 10000, unit: "", decimals: 0 })}

@@ -372,6 +372,19 @@ def merge_weight_lists(*lists) -> list:
     return [by_day[d] for d in sorted(by_day)]
 
 
+def manual_body_weights(plan_inputs: dict) -> list:
+    """Von Hand eingetragene Gewichte ({"YYYY-MM-DD": kg}) als [{date, weightKg}] (nur plausible Werte)."""
+    out = []
+    for d, kg in ((plan_inputs or {}).get("bodyWeights") or {}).items():
+        try:
+            kg = round(float(str(kg).replace(",", ".")), 1)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(d, str) and len(d) == 10 and 30 <= kg <= 250:
+            out.append({"date": d, "weightKg": kg})
+    return sorted(out, key=lambda w: w["date"])
+
+
 def load_plan_inputs(dek: bytes) -> dict:
     """Plan-Eingaben (Dienstplan, Termine, Krankheit, Fortschritt, Uebungen), die der
     Browser verschluesselt in overrides.enc.json ablegt."""
@@ -477,6 +490,13 @@ def main():
     except Exception as e:
         print(f"  [warn] health-weight-bridge nicht erreichbar: {e}")
     weights = merge_weight_lists(garmin_weights, weights)
+
+    # Von Hand auf der Website eingetragenes Gewicht (overrides __plan.bodyWeights = {"YYYY-MM-DD": kg}).
+    # Gewinnt am selben Tag gegen Waage/Garmin; mit Wert von heute wird Renpho gar nicht erst gefragt.
+    manual_weights = manual_body_weights(plan_inputs)
+    if manual_weights:
+        weights = merge_weight_lists(weights, manual_weights)
+        print(f"  Gewicht (von Hand): {manual_weights[-1]['weightKg']} kg am {manual_weights[-1]['date']}")
 
     # Renpho-Fallback: jeder Login (auch ein wiederverwendeter, abgelaufener Token) kann
     # die Renpho-App auf dem Handy ausloggen (nur eine Sitzung pro Konto). Deshalb nur
