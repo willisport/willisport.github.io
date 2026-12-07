@@ -827,8 +827,10 @@ class AllrounderPlanner(pl.Planner):
                     if start is None:
                         start = self.slot_bike_pm(ctx, dur)
                     if start is not None:
+                        hr_cap = (self.st.get("bikeHrCap") or {}).get(ctx.date.isoformat())
+                        load_txt = f"Puls max. {hr_cap}, Watt egal" if hr_cap else f"{self.tg['z2Watt']} W"
                         commit(i, mk_unit("Rad Zone 2", "rad", "pflicht",
-                                          f"{self.tg['z2Watt']} W · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
+                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
             if "ergo_light" in r:
                 edur = 45
                 estart = gym_slot(i, edur) or self.slot_run(ctx, edur)

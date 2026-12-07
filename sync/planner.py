@@ -82,6 +82,7 @@ DEFAULT_SETTINGS = {
     "legsForce": [],            # Tage, an denen schwere Beine ausdruecklich stattfinden sollen (auch in Wochen mit noLegsWeeks)
     "runForceDays": [],         # Tage, an denen ausdruecklich gelaufen werden soll (Laenge automatisch; mit Laenge siehe runKmDay)
     "noGymDays": [],            # Tage ohne Studio-Kraft (Push/Pull/Beine)
+    "bikeHrCap": {},            # {"2026-12-07": 130}: Rad an diesem Tag nur nach Puls (max. bpm), z. B. nach Zahn-OP
     "coreStudioOffWeeks": [],   # Montage von Wochen ohne Core im Studio (Core zu Hause bleibt), z. B. ["2026-11-09"]
     "noRecoveryWeeks": [],      # Montage von Wochen, die trotz Wochenrhythmus KEINE Recovery-Woche sein sollen, z. B. ["2026-11-09"]
     "bSimDate": None,           # fester Tag der Backyard-Simulation (z. B. mit Freunden), z. B. "2026-11-20"; nur in dieser Woche, sonst keine Simulation
@@ -1307,8 +1308,10 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
                     if start is None:
                         start = self.slot_bike_pm(ctx, dur)
                     if start is not None:
+                        hr_cap = (self.st.get("bikeHrCap") or {}).get(iso(ctx.date))
+                        load_txt = f"Puls max. {hr_cap}, Watt egal" if hr_cap else f"{self.tg['z2Watt']} W"
                         commit(i, mk_unit("Rad Zone 2", "rad", "pflicht",
-                                          f"{self.tg['z2Watt']} W · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
+                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
             # --- Intervalle ---
             if "intervals" in r:
                 rp = reps if lvl >= 0.85 else max(3, reps - 1)
