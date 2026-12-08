@@ -273,6 +273,23 @@ function setupLogoutControl() {
   });
 }
 
+/* Hintergrund-Aktualisierungen duerfen die Seite nicht unter den Fingern neu zeichnen:
+   solange getippt/angetippt wird (Feld hat den Fokus oder letzte Beruehrung < 15 s), wird gewartet. */
+let LAST_USER_ACTION = 0;
+["pointerdown", "keydown", "input", "touchstart"].forEach(ev =>
+  document.addEventListener(ev, () => { LAST_USER_ACTION = Date.now(); }, { capture: true, passive: true }));
+function userIsBusy() {
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return true;
+  if (ae && ae.isContentEditable) return true;
+  const dirty = document.getElementById("dp-dirty-bar");
+  if (dirty && !dirty.hidden) return true;
+  return Date.now() - LAST_USER_ACTION < 15000;
+}
+async function waitUntilIdle() {
+  while (userIsBusy()) await new Promise(r => setTimeout(r, 2000));
+}
+
 /** Startet den Sync beim Worker und wartet, bis frische Daten da sind (auch der
     Langzeitplan). Gibt true zurueck, wenn neue Daten uebernommen wurden. */
 async function runHostedSync(onData, setStatus) {
@@ -289,6 +306,7 @@ async function runHostedSync(onData, setStatus) {
     say("Sync läuft noch", "Dauert diesmal ungewöhnlich lang – lad die Seite in ein paar Minuten neu.");
     return false;
   }
+  if (!setStatus) await waitUntilIdle();           // automatischer Sync im Hintergrund: nicht mitten ins Tippen neu zeichnen
   try { await reloadPlanData(true); } catch { /* Plan bleibt beim alten Stand */ }
   onData(gotFreshData);
   showSyncStatus(gotFreshData.syncedAt);
@@ -347,6 +365,7 @@ function setupAutoRefresh(onData) {
       const data = await decryptDataFile(CURRENT_DEK, await fetchFreshFile("data/training-data.enc.json"));
       lastLoad = Date.now();
       if (data.syncedAt !== APP_DATA.syncedAt) {
+        await waitUntilIdle();
         try { await reloadPlanData(true); } catch { /* Plan bleibt beim alten Stand */ }
         onData(data);
         showSyncStatus(data.syncedAt);

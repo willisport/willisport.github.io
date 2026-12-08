@@ -10,9 +10,10 @@
   background: linear-gradient(90deg, transparent 0%, rgba(108, 182, 255, .08) 20%, rgba(108, 182, 255, .95) 50%, rgba(191, 90, 242, .5) 62%, rgba(108, 182, 255, .08) 80%, transparent 100%);
   background-size: 220% 100%;
   box-shadow: 0 0 14px rgba(108, 182, 255, .45);
-  animation: headLaser 6s linear infinite;
+  /* nur EINMAL beim Anzeigen reinlaufen und dann stehen bleiben (vorher endlos alle 6 s = stoerendes Blinken) */
+  animation: headLaser 1.6s cubic-bezier(.2, .8, .2, 1) 1 both;
 }
-@keyframes headLaser { from { background-position: 220% 0; } to { background-position: -220% 0; } }
+@keyframes headLaser { from { background-position: 220% 0; } to { background-position: 50% 0; } }
 
 /* ---------- Seitenwechsel: zehn Varianten (gewaehlt im Zahnrad) ---------- */
 .fx-wave {
