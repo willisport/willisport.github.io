@@ -36,9 +36,9 @@ STATE_PATH = os.path.join(ROOT, "data", "telegram-state.json")
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 BERLIN = ZoneInfo("Europe/Berlin")
 LATE_WINDOW_MIN = 180   # Standard: so lange nach der Wunschzeit wird noch nachgeholt
-# GitHub startet zeitgesteuerte Laeufe nur unregelmaessig (oft nur 2-3 pro Tag). Darum grosszuegige Fenster:
-# die Morgennachricht ("heute") bis 14:30, Abend/Wochenrueckblick bis kurz vor Mitternacht.
-LATE_WINDOW = {"morning": 540, "evening": 235, "weekly": 235}
+# Willi will die Nachrichten nur zur richtigen Zeit (10.12.2026: "um 11:44 kann nicht sein"):
+# Morgen 05:30-07:30, Abend/Wochenrueckblick 20:00-22:00. Lieber gar nicht als zu spaet.
+LATE_WINDOW = {"morning": 120, "evening": 120, "weekly": 120}
 
 DEFAULT_CFG = {
     "morning": {"on": True, "time": "05:30"},
@@ -444,7 +444,7 @@ def due_slots(cfg, now, state):
     return out
 
 
-REMINDER_WINDOW_H = 24   # einmalige Erinnerungen werden bis zu einem Tag nach der Wunschzeit nachgeholt
+REMINDER_WINDOW_H = 3    # einmalige Erinnerungen hoechstens 3 h nach der Wunschzeit, danach waeren sie nutzlos
 
 
 def due_reminders(overrides, now, state):

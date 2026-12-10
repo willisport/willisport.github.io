@@ -44,12 +44,12 @@ class DueSlots(unittest.TestCase):
         self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 5, 50), {"morning": "2026-10-06"}), [])
 
     def test_late_runs_are_caught_up_generously(self):
-        # GitHub startet zeitgesteuerte Laeufe nur unregelmaessig -> Morgennachricht bis 14:30, Abendnachricht bis kurz vor Mitternacht
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 8, 31), {}), ["morning"])
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 14, 29), {}), ["morning"])
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 14, 31), {}), [])
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 7, 23, 50), {}), ["evening"])
-        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 8, 0, 5), {}), [])
+        # nur zur richtigen Zeit: Morgen bis 07:30, Abend bis 22:00, nie mittags
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 7, 29), {}), ["morning"])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 7, 31), {}), [])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 11, 44), {}), [])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 7, 21, 59), {}), ["evening"])
+        self.assertEqual(ta.due_slots(CFG, at(2026, 10, 7, 22, 1), {}), [])
 
     def test_boots_line_levels(self):
         self.assertIn("Stufe 2", ta.boots_line([]))
@@ -157,11 +157,11 @@ GEN = {"weeks": {"2026-10-12": {"note": "", "meta": {"label": "Recovery-Woche", 
 class Reminders(unittest.TestCase):
     OV = {"__plan": {"reminders": [{"id": "bf", "date": "2026-11-27", "time": "08:00", "text": "Black Friday!"}]}}
 
-    def test_due_only_after_time_once_and_for_a_day(self):
+    def test_due_only_after_time_once_and_at_most_3h_late(self):
         self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 27, 7, 59), {}), [])
         self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 27, 8, 5), {}), [("bf", "Black Friday!")])
-        self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 28, 6, 0), {}), [("bf", "Black Friday!")])   # verspaeteter Lauf
-        self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 28, 9, 0), {}), [])                          # zu spaet
+        self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 27, 10, 55), {}), [("bf", "Black Friday!")])   # verspaeteter Lauf
+        self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 27, 11, 5), {}), [])                           # zu spaet
         self.assertEqual(ta.due_reminders(self.OV, at(2026, 11, 27, 9, 0), {"reminders": ["bf"]}), [])
 
     def test_broken_entries_are_ignored(self):
