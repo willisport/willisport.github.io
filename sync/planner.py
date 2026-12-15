@@ -594,6 +594,10 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                 is_sick = sick_from <= d <= ongoing_until
         if is_sick:
             ctx.kind = "krank"
+            # Sport-Termine (load hard, z. B. Athletics/Teamtraining) fallen aus, solange er krank ist
+            hard_titles = {ev["title"] for ev in day_events if ev.get("load") == "hard"}
+            if hard_titles:
+                ctx.agenda = [a for a in ctx.agenda if not (a.get("kind") == "termin" and a.get("title") in hard_titles)]
             ctx.agenda.append({"kind": "krank", "title": "Krank", "start": None, "end": None})
         elif ds in (st.get("restDays") or []) or (st.get("hybridFrom") and ds >= st["hybridFrom"] and d.weekday() in (st.get("restWeekdays") or [])):
             ctx.kind = "krank"                      # fuer den Planer: kein Training; angezeigt wird es als Ruhetag

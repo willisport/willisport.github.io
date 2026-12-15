@@ -816,8 +816,20 @@ function buildWeekOverview(data) {
 
 /* ---------- sleep tips ---------- */
 
+/** Ist er heute krank gemeldet (offene Krankheit oder Zeitraum, der heute einschliesst)? */
+function isSickToday() {
+  const s = (typeof planInputs === "function" && planInputs().sick) || {};
+  const today = isoToday();
+  return !!(s.from && s.from <= today && (!s.to || s.to >= today));
+}
+
 function buildSleepTips(sleep) {
   const tips = [];
+  if (isSickToday()) {
+    tips.push("Du bist krank – Schlaf ist gerade deine beste Medizin. Schlaf so viel du kannst, Training wartet.");
+    if (sleep.totalMin != null && sleep.totalMin < 420) tips.push("Unter 7 h – wenn möglich heute Mittag noch hinlegen.");
+    return tips;
+  }
   if (sleep.totalMin != null && sleep.totalMin < 360) {
     tips.push("Unter 6 h Schlaf – priorisiere heute Nacht eine frühere Bettzeit, besonders vor anspruchsvollen Einheiten.");
   }
@@ -1055,7 +1067,12 @@ function renderHeute(data) {
     </div>
 
     <div class="stack">
-      ${t.overloadWarning ? `
+      ${t.overloadWarning && isSickToday() ? `
+      <div class="card accent-amber">
+        <div class="card-head"><span class="card-title">🤒 Dein Körper kämpft gegen den Infekt</span></div>
+        <div class="card-note">${t.overloadWarning.reasons.map(escapeHtml).join(" · ")}</div>
+        <div class="card-note" style="margin-top:6px;">Das kommt von der Krankheit, nicht vom Training. Erst wenn diese Werte wieder normal sind und du 2 Tage fieberfrei bist, geht es weiter.</div>
+      </div>` : t.overloadWarning ? `
       <div class="card accent-amber">
         <div class="card-head"><span class="card-title">⚠ Überlastungs-Hinweis</span></div>
         <div class="card-note">${t.overloadWarning.reasons.map(escapeHtml).join(" · ")}</div>
