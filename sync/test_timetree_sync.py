@@ -173,3 +173,17 @@ class Run(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MovedSchoolEvent(unittest.TestCase):
+    def test_moved_schulung_old_entry_is_deleted_from_today_on(self):
+        import timetree_sync as ts
+        title = "Seminar Fitnesstraining in der Praxis (SFK)"
+        wanted = [{"key": "2027-01-25|09:00", "date": "2027-01-25", "start": "09:00", "end": "17:00", "title": title, "kind": "schule"}]
+        def ev(eid, d, t):
+            return {"id": eid, "title": t, "all_day": False, "start_at": ts.to_ms(d, "09:00")}
+        existing = [ev("old-past", "2026-12-14", title), ev("old", "2026-12-16", title), ev("new", "2027-01-25", title),
+                    ev("family", "2026-12-16", "Oma Geburtstag")]
+        to_create, to_delete = ts.plan_changes(wanted, existing, {}, "2026-12-15", "2027-01-31")
+        self.assertEqual(to_create, [])
+        self.assertEqual(to_delete, ["old"])

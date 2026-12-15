@@ -32,7 +32,7 @@ TZ = ZoneInfo("Europe/Berlin")
 CALENDAR_ID = os.environ.get("TIMETREE_CALENDAR_ID", "1083213717")      # "Laurisch Arbeit"
 LABEL_ID = 3                                                            # blau
 HORIZON_DAYS = 120
-LOGIC_VERSION = 3          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
+LOGIC_VERSION = 4          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
 SHIFT_TITLE = re.compile(r"^Willi \((\d{2}:\d{2})-(\d{2}:\d{2})\)$")      # so heissen die Schicht-Eintraege (von uns angelegt)
 RETRY_AFTER_HOURS = 6
 
@@ -120,6 +120,17 @@ def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today:
             title = str(e.get("title") or "")
             day = key.split("|")[0]
             if today <= day <= last_date and SHIFT_TITLE.match(title) and (key, title) not in wanted_shifts:
+                to_delete.append(str(eid))
+    if today:
+        # Verschobene Schulung: gleicher Titel steht im Plan an einem anderen Termin -> alten Eintrag ab heute loeschen
+        # (15.12.2026: Seminare/Pruefung vom Dezember auf Januar verschoben, die Dezember-Eintraege blieben sonst stehen).
+        school_titles = {w["title"] for w in wanted if w["kind"] == "schule"}
+        for e in existing:
+            key, eid = _event_key(e), _event_id(e)
+            if not key or not eid or str(eid) in to_delete or key in wanted_keys:
+                continue
+            title = str(e.get("title") or "")
+            if key.split("|")[0] >= today and title in school_titles and not SHIFT_TITLE.match(title):
                 to_delete.append(str(eid))
     return to_create, to_delete
 
