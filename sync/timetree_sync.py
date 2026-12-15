@@ -32,7 +32,8 @@ TZ = ZoneInfo("Europe/Berlin")
 CALENDAR_ID = os.environ.get("TIMETREE_CALENDAR_ID", "1083213717")      # "Laurisch Arbeit"
 LABEL_ID = 3                                                            # blau
 HORIZON_DAYS = 120
-LOGIC_VERSION = 4          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
+LOGIC_VERSION = 5          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
+CANCEL_TITLE = re.compile(r"seminar|prüfung|pruefung|lernziel|schulung|webinar", re.I)
 SHIFT_TITLE = re.compile(r"^Willi \((\d{2}:\d{2})-(\d{2}:\d{2})\)$")      # so heissen die Schicht-Eintraege (von uns angelegt)
 RETRY_AFTER_HOURS = 6
 
@@ -89,7 +90,7 @@ def _event_key(ev: dict):
     return f"{dt.strftime('%Y-%m-%d')}|{dt.strftime('%H:%M')}"
 
 
-def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today: str | None = None, last_date: str | None = None) -> tuple[list[dict], list[str]]:
+def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today: str | None = None, last_date: str | None = None, cancel_keys=()) -> tuple[list[dict], list[str]]:
     """Was fehlt (anlegen) und was wir selbst angelegt haben, aber nicht mehr im Plan steht (loeschen).
 
     Als "von uns" gelten (1) Eintraege aus dem State und (2) Schicht-Eintraege im Format "Willi (HH:MM-HH:MM)"
@@ -132,6 +133,12 @@ def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today:
             title = str(e.get("title") or "")
             if key.split("|")[0] >= today and title in school_titles and not SHIFT_TITLE.match(title):
                 to_delete.append(str(eid))
+    # Ausdruecklich abgesagte Schulungstermine (__plan.timetreeCancel: ["YYYY-MM-DD|HH:MM", ...]) - nur Seminar/Pruefung/Schulung
+    cancel = set(cancel_keys or ())
+    for e in existing:
+        key, eid = _event_key(e), _event_id(e)
+        if key in cancel and eid and str(eid) not in to_delete and key not in wanted_keys and CANCEL_TITLE.search(str(e.get("title") or "")):
+            to_delete.append(str(eid))
     return to_create, to_delete
 
 
@@ -170,7 +177,8 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
         summary["skipped"] = "keine Zugangsdaten"
         return summary
     wanted = wanted_events(inputs or {}, now)
-    fp = fingerprint(wanted)
+    cancel_keys = sorted(str(x) for x in ((inputs or {}).get("timetreeCancel") or []))
+    fp = fingerprint(wanted) + ("|cancel:" + ",".join(cancel_keys) if cancel_keys else "")
     if fp == state.get("fingerprint"):
         summary["skipped"] = "Plan unveraendert"
         return summary
@@ -194,7 +202,7 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
         api = api_factory()
         existing = api._get_events(CALENDAR_ID)
         last_date = max([d for d, sh in (inputs or {}).get("shifts", {}).items() if sh] or [None]) if (inputs or {}).get("shifts") else None
-        to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date)
+        to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date, cancel_keys)
         summary["checked"] = len(wanted)
         summary["present"] = len(wanted) - len(to_create)
         if dry_run:

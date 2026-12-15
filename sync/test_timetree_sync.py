@@ -187,3 +187,14 @@ class MovedSchoolEvent(unittest.TestCase):
         to_create, to_delete = ts.plan_changes(wanted, existing, {}, "2026-12-15", "2027-01-31")
         self.assertEqual(to_create, [])
         self.assertEqual(to_delete, ["old"])
+
+
+class CancelledSchoolEvent(unittest.TestCase):
+    def test_cancel_list_deletes_only_school_titles(self):
+        import timetree_sync as ts
+        def ev(eid, d, t, hm="09:00"):
+            return {"id": eid, "title": t, "all_day": False, "start_at": ts.to_ms(d, hm)}
+        existing = [ev("a", "2026-12-16", "SFK Seminar Tag 3"), ev("b", "2026-12-18", "Lernzielprüfung B-Lizenz"),
+                    ev("c", "2026-12-16", "Oma Geburtstag"), ev("d", "2026-12-17", "Seminar X")]
+        _, to_delete = ts.plan_changes([], existing, {}, "2026-12-15", "2027-01-31", ["2026-12-16|09:00", "2026-12-18|09:00"])
+        self.assertEqual(sorted(to_delete), ["a", "b"])
