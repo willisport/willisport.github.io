@@ -1,10 +1,5 @@
 {
  "items": {
-  "2026-12-14|Rad Zone 2": {
-   "hash": "9cbfbcf3b3ea",
-   "scheduleId": 1867243699,
-   "workoutId": 1788185502
-  },
   "2026-12-16|Rad Zone 2": {
    "hash": "6d159343d99b",
    "scheduleId": 1853015773,
@@ -49,6 +44,11 @@
    "hash": "72c645e52a46",
    "scheduleId": 1870041206,
    "workoutId": 1790989755
+  },
+  "2027-01-05|Zone-2-Lauf": {
+   "hash": "579013a002c4",
+   "scheduleId": 1873358525,
+   "workoutId": 1794269881
   }
  }
 }
