@@ -1,24 +1,14 @@
 {
  "items": {
-  "2026-12-25|Rad Zone 2": {
-   "hash": "55a8cc4ad0e9",
-   "scheduleId": 1874901666,
-   "workoutId": 1795822551
-  },
-  "2026-12-29|Rad Zone 2": {
+  "2026-12-30|Rad Zone 2": {
    "hash": "cb8cf24e1e94",
-   "scheduleId": 1874901667,
-   "workoutId": 1795822553
+   "scheduleId": 1877146358,
+   "workoutId": 1798072294
   },
-  "2026-12-31|Rad Zone 2": {
+  "2027-01-02|Rad Zone 2": {
    "hash": "cb8cf24e1e94",
-   "scheduleId": 1876332082,
-   "workoutId": 1797259690
-  },
-  "2026-12-31|Stairmaster (15 min)": {
-   "hash": "e2e74e3be4f3",
-   "scheduleId": 1876332084,
-   "workoutId": 1797259692
+   "scheduleId": 1877146360,
+   "workoutId": 1798072295
   },
   "2027-01-05|Zone-2-Lauf": {
    "hash": "757d49ea3991",
