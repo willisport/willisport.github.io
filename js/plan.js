@@ -10,10 +10,7 @@ let PLAN_PENDING = false;
 
 function setPlanData(plan) {
   PLAN_DATA = plan;
-  if (typeof APP_DATA !== "undefined" && APP_DATA) {
-    try { renderWoche(APP_DATA); } catch (e) { console.error(e); }
-    try { renderDienstplan(); } catch (e) { console.error(e); }
-  }
+  if (typeof PRISTINE_DATA !== "undefined" && PRISTINE_DATA) renderAll();
 }
 
 function planInputs() {
@@ -43,94 +40,78 @@ function weekdayNameOf(iso) {
    Speichern -> Sync -> neuer Plan
    --------------------------------------------------------------------------- */
 
-async function pushOverridesNow(overrides) {
-  if (typeof IS_HOSTED === "undefined" || !IS_HOSTED || !CURRENT_DEK || !canEdit()) return null;
-  if (!OVERRIDES_SERVER_LOADED) throw new Error("Der gespeicherte Stand konnte noch nicht geladen werden – bitte Seite neu laden und nochmal versuchen.");
-  clearTimeout(overridesPushTimer);
-  // Schutz vor dem Ueberschreiben (wie in pushOverridesToServer): aktuellen Serverstand holen und nur die eigenen
-  // Aenderungen dieser Seite darueberlegen - sonst ersetzt ein alter Seitenstand Plan-Aenderungen von ausserhalb.
-  let toSend = overrides;
-  if (typeof OVERRIDES_BASE !== "undefined" && OVERRIDES_BASE && typeof fxMerge3 === "function") {
-    let server = null;
-    try { server = await decryptDataFile(CURRENT_DEK, await fetchFreshFile("data/overrides.enc.json")); }
-    catch { throw new Error("Der aktuelle Stand konnte nicht gelesen werden – bitte Seite neu laden und nochmal versuchen."); }
-    if (server && typeof server === "object") {
-      const merged = fxMerge3(OVERRIDES_BASE, overrides, server);
-      if (merged && typeof merged === "object") {
-        toSend = merged;
-        CACHED_OVERRIDES = merged;
-        try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
-      }
-    }
+function planToast(title, text, ms = 8000) { return toast({ title, text, ms, key: "plan" }); }
+
+let PLAN_STEP = null;          // laufende Neuberechnung: {title, text, undo}
+let PLAN_AFTER = null;         // einmal aufrufen, sobald der neue Plan da ist; gibt einen kurzen Satz fuer die Meldung zurueck
+
+/** Eine Meldung fuer den ganzen Weg: speichern -> Planer rechnet -> fertig. "Rueckgaengig" bleibt die ganze Zeit moeglich. */
+function planStepToast(opts) {
+  const s = PLAN_STEP || {};
+  toast({ key: "plan", kind: "info", undo: s.undo || null, ...opts });
+}
+
+/** Plan-Eingaben auf den Server bringen (js/store.js) und danach den Planer im Sync neu rechnen lassen. */
+async function queuePlanSync(label, { text = "", undo = null } = {}) {
+  PLAN_STEP = { title: label, text, undo };
+  if (typeof IS_HOSTED === "undefined" || !IS_HOSTED) {
+    planStepToast({ kind: "ok", title: label, text: "Lokal gespeichert. Ohne die Online-Version wird kein Plan neu berechnet." });
+    return true;
   }
-  const encrypted = await encryptJson(CURRENT_DEK, toSend);
-  const res = await fetch(HOSTED_SYNC_WORKER_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "save-overrides", payload: encrypted }),
-  });
-  const out = await res.json().catch(() => ({}));
-  if (!res.ok || out.ok === false) throw new Error(out.error || `Speichern fehlgeschlagen (${res.status})`);
-  if (typeof fxClone === "function") OVERRIDES_BASE = fxClone(toSend);
-  return encrypted;
-}
-
-async function waitForOverridesOnServer(iv, maxMs = 120000) {
-  const start = Date.now();
-  while (Date.now() - start < maxMs) {
-    await new Promise(r => setTimeout(r, 6000));
-    try {
-      const file = await fetchFreshFile("data/overrides.enc.json");
-      if (file && file.iv === iv) return true;
-    } catch { /* weiter versuchen */ }
-  }
-  return false;
-}
-
-function planToast(title, text, ms = 8000) {
-  showToast(`<div class="title">${escapeHtml(title)}</div>${text ? `<div>${escapeHtml(text)}</div>` : ""}`, ms);
-}
-
-async function queuePlanSync(label) {
+  STORE.needPlan = true;
+  storePersistMeta();
+  const busyText = () => `${PLAN_STEP.text ? PLAN_STEP.text.replace(/([^.!?])$/, "$1.") + " " : ""}Der Plan wird neu berechnet, das dauert 1–2 Minuten.`;
+  planStepToast({ title: PLAN_STEP.title, text: busyText(), busy: true });
   if (PLAN_BUSY) { PLAN_PENDING = true; return true; }
   PLAN_BUSY = true;
   try {
     do {
       PLAN_PENDING = false;
-      planToast(label, "Wird gespeichert, danach rechnet der Planer neu (ca. 1–2 Minuten)…", 180000);
-      const encrypted = await pushOverridesNow(loadOverrides());
-      if (!encrypted) return true;
-      const onServer = await waitForOverridesOnServer(encrypted.iv);
-      if (!onServer) throw new Error("Speichern hat zu lange gedauert – bitte „Sync auslösen“ drücken.");
-      const ok = await runHostedSync(renderAll, (t, x) => planToast(t, x, 180000));
-      if (ok) planToast("Plan aktualisiert", "Der neue Plan ist jetzt in Heute, Woche und Telegram sichtbar.", 6000);
+      const saved = await storeFlush();
+      if (saved === "local") return true;
+      if (saved === "offline") {
+        planStepToast({ kind: "warn", title: PLAN_STEP.title, text: "Gerade kein Netz. Die Änderung ist auf dem Gerät gesichert und wird automatisch nachgeholt." });
+        return true;
+      }
+      if (saved !== "saved") {
+        planStepToast({ kind: "warn", title: PLAN_STEP.title, text: "Das Speichern dauert gerade lange. Die Änderung ist auf dem Gerät gesichert und wird weiter versucht." });
+        return true;
+      }
+      const ok = await runHostedSync(renderAll, { needRev: STORE.iv, onStarted: () => { STORE.needPlan = false; storePersistMeta(); } });
+      if (PLAN_PENDING) continue;
+      if (ok) {
+        const after = PLAN_AFTER;
+        PLAN_AFTER = null;
+        const extra = after ? after() : "";
+        planStepToast({ kind: "ok", title: "Plan aktualisiert", text: extra || PLAN_STEP.title, ms: extra ? 12000 : 6000 });
+      }
+      else planStepToast({ kind: "warn", title: PLAN_STEP.title, text: "Gespeichert. Die neue Berechnung dauert diesmal länger, der Plan kommt von selbst nach." });
     } while (PLAN_PENDING);
     return true;
   } catch (err) {
-    planToast("Plan konnte nicht aktualisiert werden", String(err.message || err), 12000);
+    planStepToast({ kind: "error", title: "Plan noch nicht neu berechnet", text: `Deine Eingabe ist gespeichert, der nächste Sync übernimmt sie. (${String((err && err.message) || err)})` });
     return false;
   } finally {
     PLAN_BUSY = false;
   }
 }
 
-/** Ändert die Plan-Eingaben (__plan) und stößt die Neuberechnung an. */
-async function applyPlanChange(label, mutator) {
-  if (!canEdit()) return false;
-  const o = loadOverrides();
-  o.__plan = o.__plan || { version: 1 };
-  mutator(o.__plan);
-  PLAN_LOCAL_CHANGE_AT = Date.now();
-  saveOverrides(o, { push: false });
-  try {
-    if (typeof PRISTINE_DATA !== "undefined" && PRISTINE_DATA) renderAll();
-    else renderDienstplan();
-  } catch (e) { console.error(e); }
-  if (typeof IS_HOSTED === "undefined" || !IS_HOSTED) {
-    planToast(label, "Lokal gespeichert (ohne gehostete Version wird kein Plan neu berechnet).");
-    return true;
-  }
-  return queuePlanSync(label);
+/** Ändert die Plan-Eingaben (__plan) und stößt die Neuberechnung an. opts: {text, undo: false = ohne "Rückgängig"} */
+function applyPlanChange(label, mutator, opts = {}) {
+  return editOverrides({ title: label, text: opts.text || "", plan: true, undo: opts.undo }, o => {
+    o.__plan = o.__plan || { version: 1 };
+    mutator(o.__plan);
+  });
+}
+
+/** Bearbeiten auf einem Entwurf: base = Stand beim Oeffnen, draft = geaenderter Stand. Was inzwischen von einem anderen
+    Geraet oder vom Coach dazukam, bleibt erhalten (js/merge.js). */
+function applyPlanDraft(label, base, draft, opts = {}) {
+  return applyPlanChange(label, plan => {
+    const next = fxMerge3(base, draft, fxClone(plan)) || {};
+    Object.keys(plan).forEach(k => { if (!(k in next)) delete plan[k]; });
+    Object.assign(plan, next);
+  }, opts);
 }
 
 /* ---------------------------------------------------------------------------
@@ -201,6 +182,10 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
         flush();
       });
 
+      // Kuerzel aller Leute in den Zeit-Zellen: 0 = fuer diesen Tag gibt es (noch) keinen Plan, das ist etwas anderes als "frei"
+      const cells = block.filter(o => o.x < notesX && o.y > h.y + 20 && /^[A-ZÄÖÜ]{2,3}$/.test(o.t)).length;
+      const filled = cells > 2 ? cells : 0;                    // ein einzelnes Kuerzel ist die Beschriftung der Zeile ("Stv. SL"), kein Dienst
+
       const noteItems = block.filter(o => o.x >= notesX && o.y > h.y + 14 && o.t !== "Notizen");
       const lineMap = {};
       noteItems.forEach(o => { (lineMap[Math.round(o.y / 4)] = lineMap[Math.round(o.y / 4)] || []).push(o); });
@@ -208,7 +193,7 @@ function dpParseDienstplanItems(pages, kuerzel = "WL") {
       const notes = lineKeys.map(k => lineMap[k].sort((a, b) => a.x - b.x).map(o => o.t).join(" "));
       const noteYs = lineKeys.map(k => Math.min(...lineMap[k].map(o => o.y)));
 
-      days.push({ date: h.date, shifts, notes, ...dpInterpretNotes(notes, kz, noteYs) });
+      days.push({ date: h.date, filled, shifts, notes, ...dpInterpretNotes(notes, kz, noteYs) });
     });
   });
   days.sort((a, b) => a.date.localeCompare(b.date));
@@ -231,7 +216,7 @@ function dpParseRange(line) {
     Ein Termin-Block steht je nach Layout als "Titel / Zeit / Kürzel" oder "Zeit / Kürzel / Titel". */
 function dpInterpretNotes(lines, kz, ys) {
   const kzRe = new RegExp(`(^|[^A-ZÄÖÜa-zäöü])${kz}([^A-ZÄÖÜa-zäöü]|$)`, "i");
-  const kuerzelOnly = /^([A-ZÄÖÜ]{2,3}[\s,\-/]*)+$/;
+  const kuerzelOnly = /^[A-ZÄÖÜ]{2,3}([\s,\-/]+[A-ZÄÖÜ]{2,3})*[\s,\-/]*$/;       // "AB, CD EF", aber nicht zwei ganze Woerter
   const startsWithKuerzel = /^[A-ZÄÖÜ]{2,3}(\s|$)/;
   const events = [];
   let status = null;
@@ -297,58 +282,223 @@ function dpInterpretNotes(lines, kz, ys) {
       if (status !== "urlaub") status = "uni";
     }
   });
-  return { events, status };
+  return { events, status, hints: dpOpenNotes(lines, ys, kuerzelOnly, startsWithKuerzel) };
 }
 
-let PDFJS_PROMISE = null;
-/** PDF-Bibliothek erst laden, wenn wirklich ein Dienstplan hochgeladen wird (spart beim Start ca. 1 MB). */
-function ensurePdfJs() {
-  if (typeof pdfjsLib !== "undefined") return Promise.resolve(pdfjsLib);
-  if (!PDFJS_PROMISE) {
-    PDFJS_PROMISE = import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.3.289/pdf.min.mjs").then(m => {
-      m.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.3.289/pdf.worker.min.mjs";
-      window.pdfjsLib = m;
-      return m;
-    }).catch(() => { PDFJS_PROMISE = null; throw new Error("PDF-Bibliothek nicht geladen (Internetverbindung prüfen)"); });
+/** Notizen ganz ohne Kuerzel gelten vielleicht fuer alle ("Besprechung / 14:30"): [{title, start, end}] */
+function dpOpenNotes(lines, ys, kuerzelOnly, startsWithKuerzel) {
+  if (!ys || ys.length !== lines.length) return [];
+  const out = [];
+  for (let a = 0; a < lines.length;) {
+    let b = a;
+    while (b < lines.length - 1 && ys[b + 1] - ys[b] < 13) b++;
+    const group = lines.slice(a, b + 1).map(l => l.trim()).filter(Boolean);
+    a = b + 1;
+    if (!group.length || group.some(l => kuerzelOnly.test(l) || startsWithKuerzel.test(l))) continue;
+    const range = group.map(dpParseRange).find(Boolean), clock = group.join(" ").match(/(^|\s)(\d{1,2}):(\d{2})(\s|$)/);
+    const title = group.filter(l => !dpParseRange(l)).join(" ").replace(/(^|\s)\d{1,2}:\d{2}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+    if (!/[A-Za-zÄÖÜäöü]{3}/.test(title)) continue;
+    out.push({ title: title.slice(0, 90), start: range ? range.start : clock ? `${dpPad(+clock[2])}:${clock[3]}` : null, end: range ? range.end : null });
   }
-  return PDFJS_PROMISE;
+  return out;
+}
+
+/* PDF-Bibliothek erst laden, wenn wirklich ein Dienstplan hochgeladen wird (spart beim Start ca. 1 MB). Zwei Fassungen: die neue
+   braucht ein aktuelles Safari, die zweite liest dasselbe PDF auch auf aelteren iPhones. Beide Ordner stehen in der CSP (index.html). */
+const PDFJS_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/";
+const PDFJS_VERSIONS = [["6.3.289/pdf.min.mjs", "6.3.289/pdf.worker.min.mjs"], ["3.11.174/pdf.min.js", "3.11.174/pdf.worker.min.js"]];
+const PDFJS_MAX_MS = 25000;                      // so lange darf ein Versuch dauern, danach kommt die andere Fassung dran
+
+async function loadPdfJs([lib, worker]) {
+  const m = await import(PDFJS_URL + lib), pdfjs = m.getDocument ? m : window.pdfjsLib;      // die aeltere Fassung haengt sich an window
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_URL + worker;
+  return pdfjs;
 }
 
 async function dpExtractPdfPages(file) {
-  await ensurePdfJs();
   const buf = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  let loaded = false;
+  for (const version of PDFJS_VERSIONS) {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(no, PDFJS_MAX_MS, new Error("dauert zu lange")); });
+    const read = async () => { const pdfjs = await loadPdfJs(version); loaded = true; return dpReadPdf(pdfjs, buf.slice(0)); };
+    try { return await Promise.race([read(), late]); } catch { /* naechste Fassung */ } finally { clearTimeout(timer); }
+  }
+  throw new Error(loaded ? "PDF nicht lesbar" : "PDF-Bibliothek nicht geladen");
+}
+
+async function dpReadPdf(pdfjs, data) {
+  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   const pages = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const height = page.view[3];
     const content = await page.getTextContent();
-    pages.push(content.items.filter(it => it.transform).map(it => ({ str: it.str, x: it.transform[4], y: height - it.transform[5] })));
+    pages.push(content.items.filter(it => it.transform && it.str.trim()).map(it => ({ str: it.str, x: it.transform[4], y: height - it.transform[5] })));
   }
   return pages;
 }
 
-/** Ergebnis der PDF-Auswertung in die Eingaben einmischen (ersetzt nur Tage, die im PDF stehen). */
-function dpMergeParsedDays(plan, days, travelMin) {
+/* ---------------------------------------------------------------------------
+   Neuer Dienstplan: vergleichen und uebernehmen
+   Verglichen wird je Tag nur, was aus dem Dienstplan kommt: Schichten, Termine mit der Kennung "dp-…" und Frei/Urlaub/Uni.
+   Von Hand eingetragene Termine bleiben immer unberuehrt.
+   plan.rosterSeen {Datum: Kurzform} = was der zuletzt gelesene Dienstplan fuer den Tag sagte. Weicht der gespeicherte Tag
+   davon ab, hat ihn jemand von Hand geaendert - so ein Tag wird nie still ueberschrieben.
+   --------------------------------------------------------------------------- */
+
+/** Mehrere PDFs zu einer Liste: je Tag gewinnt das PDF, das den Tag wirklich enthaelt; bei zwei Fassungen das zuletzt geaenderte.
+    files: [{name, stamp, days}] */
+function dpCombineFiles(files) {
+  const map = new Map();
+  files.slice().sort((a, b) => (a.stamp || 0) - (b.stamp || 0)).forEach(f => f.days.forEach(d => {
+    const old = map.get(d.date);
+    if (old && old.filled && !d.filled) return;
+    map.set(d.date, old && old.filled && d.filled && dpSig(dpPdfState(old)) !== dpSig(dpPdfState(d)) ? { ...d, twice: true } : d);
+  }));
+  return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const dpByStart = (a, b) => String(a.start || "").localeCompare(String(b.start || ""));
+const dpIsRosterEvent = (e) => String(e.id || "").startsWith("dp-");
+/** Stand eines Tages aus den Eingaben bzw. aus dem PDF, gleiche Form: {shifts, events, status} */
+function dpStoredState(plan, date) {
+  return {
+    shifts: ((plan.shifts || {})[date] || []).slice().sort(dpByStart),
+    events: (plan.events || []).filter(e => e.date === date && dpIsRosterEvent(e)).sort(dpByStart),
+    status: ((plan.dayStatus || {})[date] || {}).kind || null,
+  };
+}
+function dpPdfState(d) {
+  const events = [];                                                                            // je Uhrzeit ein Termin (das Kuerzel kann in einem Eintrag zweimal stehen)
+  d.events.forEach(e => {
+    const old = events.find(x => x.start === e.start);
+    if (!old) events.push({ ...e });
+    else if (!old.title.includes(e.title)) old.title = `${old.title} / ${e.title}`.slice(0, 90);
+  });
+  return { shifts: d.shifts.slice().sort(dpByStart), events: events.sort(dpByStart), status: d.status || null };
+}
+/** Kurzform zum Vergleichen. "Frei" zaehlt nicht: ein Tag ohne Schicht ist immer frei. */
+function dpSig(st) {
+  const list = (l) => l.map(x => `${x.start || ""}-${x.end || ""}`).join(",");
+  return [list(st.shifts), list(st.events), st.status && st.status !== "frei" ? st.status : ""].join("|");
+}
+const DP_EMPTY_SIG = "||";
+
+/** Was wuerde der neue Dienstplan aendern? -> {changes: [{date, type: neu|geaendert|entfaellt, mine, from, to, seenNew, twice, day}], same: [Tage], past, until, hints} */
+function dpDiffDays(plan, days, today = isoToday()) {
+  const seen = plan.rosterSeen || {}, out = { changes: [], same: [], past: 0, until: null, hints: [] };
+  days.forEach(d => {
+    if (d.filled && (!out.until || d.date > out.until)) out.until = d.date;
+    if (d.date < today) { out.past++; return; }
+    if (!d.filled && !d.shifts.length && !d.events.length && !d.status) return;                 // leerer Randtag: sagt nichts aus
+    const from = dpStoredState(plan, d.date), to = dpPdfState(d);
+    if (!d.filled && !d.shifts.length) to.shifts = from.shifts;                                 // nur eine Notiz, die Schichten fehlen im PDF
+    const own = (plan.events || []).filter(e => e.date === d.date && !dpIsRosterEvent(e));
+    to.events = to.events.filter(ev => !own.some(e => e.start === ev.start));                   // steht schon von Hand drin
+    if (to.status === "uni" && from.status !== "uni" && own.some(e => e.kind === "schule")) to.status = from.status;
+    d.hints.forEach(h => { if (d.filled && !(plan.events || []).some(e => e.date === d.date && (h.start ? e.start === h.start : e.title === h.title))) out.hints.push({ date: d.date, ...h }); });
+    const a = dpSig(from), b = dpSig(to), known = seen[d.date];
+    if (a === b) { out.same.push({ date: d.date, state: from, day: d, to }); return; }
+    // Von Hand geaendert: anders als beim letzten Einlesen. Ohne diese Angabe zaehlt ein eigener Titel, Urlaub oder Krank als "von dir".
+    const mine = known !== undefined ? a !== known : from.shifts.some(s => s.label && s.label !== "Arbeit") || (["urlaub", "krank"].includes(from.status) && !to.status);
+    out.changes.push({
+      date: d.date, mine, from, to, day: d, twice: !!d.twice, seenNew: known !== undefined && b !== known,
+      type: a === DP_EMPTY_SIG ? "neu" : b === DP_EMPTY_SIG ? "entfaellt" : "geaendert",
+    });
+  });
+  return out;
+}
+
+/** Uebernehmen: nur Tage ab heute; take(change) entscheidet je geaendertem Tag. Gibt den Eintrag fuer plan.lastImport zurueck. */
+function dpApplyDays(plan, days, take, { today = isoToday(), now = new Date() } = {}) {
+  const diff = dpDiffDays(plan, days, today), log = { at: now.toISOString(), added: [], changed: [], removed: [] };
+  const travel = Number((plan.settings || {}).travelMin ?? 75);
   plan.shifts = plan.shifts || {};
   plan.events = plan.events || [];
   plan.dayStatus = plan.dayStatus || {};
-  const covered = new Set(days.map(d => d.date));
-  plan.events = plan.events.filter(e => !(String(e.id || "").startsWith("dp-") && covered.has(e.date)));
-  days.forEach(d => {
-    if (d.shifts.length) plan.shifts[d.date] = d.shifts.map(s => ({ start: s.start, end: s.end, label: "Arbeit" }));
-    else delete plan.shifts[d.date];
-    delete plan.dayStatus[d.date];
-    if (d.status) plan.dayStatus[d.date] = { kind: d.status };
-    d.events.forEach(ev => {
-      const dup = plan.events.some(o => o.date === d.date && o.start === ev.start);
-      if (dup) return;
-      plan.events.push({
-        id: `dp-${d.date}-${ev.start.replace(":", "")}`, date: d.date, title: ev.title, kind: ev.kind,
-        start: ev.start, end: ev.end, travelMin: travelMin, note: "aus Dienstplan",
-      });
-    });
+  plan.rosterSeen = plan.rosterSeen || {};
+  Object.keys(plan.rosterSeen).forEach(d => { if (d < isoAddDays(today, -14)) delete plan.rosterSeen[d]; });
+  diff.same.forEach(s => {
+    plan.rosterSeen[s.date] = dpSig(s.to);
+    if (s.to.status === "frei" && !s.state.status) plan.dayStatus[s.date] = { kind: "frei" };
   });
+  diff.changes.forEach(c => {
+    plan.rosterSeen[c.date] = dpSig(c.to);
+    if (!take(c)) return;
+    const entry = { date: c.date, from: dpStateText(c.from), to: dpStateText(c.to) };           // vor dem Aendern: die Termine sind dieselben Objekte
+    if (dpSig({ ...c.from, events: [], status: null }) !== dpSig({ ...c.to, events: [], status: null })) {
+      if (c.to.shifts.length) plan.shifts[c.date] = c.to.shifts.map(s => ({ start: s.start, end: s.end, label: "Arbeit" }));
+      else delete plan.shifts[c.date];
+    }
+    if (c.to.status) plan.dayStatus[c.date] = { kind: c.to.status }; else delete plan.dayStatus[c.date];
+    const keep = c.from.events.filter(e => c.to.events.some(ev => ev.start === e.start));       // schon bekannt: eigene Angaben (Titel, Fahrzeit) behalten
+    plan.events = plan.events.filter(e => !(e.date === c.date && dpIsRosterEvent(e)) || keep.includes(e));
+    c.to.events.forEach(ev => {
+      const old = keep.find(e => e.start === ev.start);
+      if (old) { old.end = ev.end; return; }
+      plan.events.push({ id: `dp-${c.date}-${ev.start.replace(":", "")}`, date: c.date, title: ev.title, kind: ev.kind, start: ev.start, end: ev.end, travelMin: travel, note: "aus Dienstplan" });
+    });
+    log[{ neu: "added", geaendert: "changed", entfaellt: "removed" }[c.type]].push(entry);
+  });
+  if (diff.until && (!plan.rosterUntil || diff.until > plan.rosterUntil)) plan.rosterUntil = diff.until;
+  if (log.added.length + log.changed.length + log.removed.length) plan.lastImport = log;
+  return log;
+}
+
+/** "10:00"–"16:00" -> "10–16", "15:30"–"21:30" -> "15:30–21:30" */
+function dpSpan(start, end) {
+  const short = (t) => (t || "").replace(/^0/, "").replace(/:00$/, "");
+  const half = [start, end].some(t => t && !/:00$/.test(t));
+  return end ? (half ? `${start}–${end}` : `${short(start)}–${short(end)}`) : start || "";
+}
+function dpStateText(st) {
+  const parts = [
+    ...st.shifts.map(s => `${s.label && s.label !== "Arbeit" ? s.label : "Arbeit"} ${dpSpan(s.start, s.end)}`),
+    ...st.events.map(e => `${e.title} ${dpSpan(e.start, e.end)}`.trim()),
+    ...(st.status && st.status !== "frei" ? [{ uni: "Uni", urlaub: "Urlaub", krank: "Krank" }[st.status] || st.status] : []),
+  ];
+  return parts.join(" + ") || "frei";
+}
+
+/* ---------- Welche Einheiten sind durch die Aenderung gewandert? ---------- */
+
+const DP_SNAP_KEY = "willi_dp_snap";
+/** Einheiten der naechsten 8 Wochen ab dem Tag "today": {today, weeks: [Montage, die es im Plan gibt], units: [[Montag, Name, Anzeige, Datum, Uhrzeit, wichtig]]} */
+function dpPlanSnapshot(today = isoToday()) {
+  const weeks = [], units = [];
+  for (let w = 0, mon = isoMondayOf(today); w < 9; w++, mon = isoAddDays(mon, 7)) {
+    const days = weekDays(mon);
+    if (!days) continue;
+    weeks.push(mon);
+    days.forEach(d => {
+      if (d.date < today) return;
+      d.units.forEach(u => { if (!isMorningUnit(u) && !u.isExtra) units.push([mon, u.name, unitTitle(u), d.date, unitTimeInfo(u).time || "", isHardUnit(u) ? 1 : 0]); });
+    });
+  }
+  return { today, weeks, units };
+}
+/** before/after = zwei Aufnahmen mit demselben "today" (auch wenn der neue Plan erst Tage spaeter ankommt), verglichen werden nur Wochen, die beide kennen.
+    Vorher/nachher je Woche und Einheit: [{title, from, to, fromTime, toTime, hard}], Wichtiges zuerst. from/to null = neu bzw. faellt weg */
+function dpMovedUnits(before, after) {
+  const group = (list) => { const m = new Map(); list.forEach(x => { const k = `${x[0]}|${x[1]}`; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return m; };
+  const both = (list) => list.units.filter(x => before.weeks.includes(x[0]) && after.weeks.includes(x[0]));
+  const a = group(both(before)), b = group(both(after)), days = [], times = [];
+  new Set([...a.keys(), ...b.keys()]).forEach(k => {
+    const x = (a.get(k) || []).slice(), y = (b.get(k) || []).slice();
+    for (let i = x.length - 1; i >= 0; i--) {                                                   // gleicher Tag: nur die Uhrzeit kann anders sein
+      const j = y.findIndex(u => u[3] === x[i][3]);
+      if (j < 0) continue;
+      if (x[i][4] && y[j][4] && Math.abs(hmToMin(x[i][4]) - hmToMin(y[j][4])) >= 30) times.push({ title: y[j][2], from: x[i][3], to: y[j][3], fromTime: x[i][4], toTime: y[j][4], hard: y[j][5] });
+      x.splice(i, 1); y.splice(j, 1);
+    }
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const o = x[i], n = y[i];
+      days.push({ title: (n || o)[2], from: o ? o[3] : null, to: n ? n[3] : null, fromTime: o ? o[4] : "", toTime: n ? n[4] : "", hard: (n || o)[5] });
+    }
+  });
+  const order = (p, q) => q.hard - p.hard || (p.to || p.from).localeCompare(q.to || q.from);
+  return [...days.sort(order), ...times.sort(order)];
 }
 
 /* ---------------------------------------------------------------------------
@@ -385,15 +535,15 @@ function parseIcsEvents(text) {
     if (!ds || !su) return;
     const s = icsToLocalParts(ds.value, null, ds.value.endsWith("Z"));
     const e = de ? icsToLocalParts(de.value, null, de.value.endsWith("Z")) : null;
-    if (!s || !s.time) return;   // ganztägige Einträge überspringen
+    if (!s) return;
+    const plain = (t) => t.replace(/\\n/gi, " ").replace(/\\([,;\\])/g, "$1").replace(/\s+/g, " ").trim();
     out.push({
-      date: s.date, start: s.time, end: e && e.date === s.date ? e.time : null,
-      title: su.value.replace(/\\,/g, ",").replace(/\\n/g, " ").replace(/\s+/g, " ").slice(0, 90),
-      location: lo ? lo.value.replace(/\\,/g, ",") : "",
+      date: s.date, start: s.time, end: e && e.date === s.date ? e.time : null, allDay: !s.time,
+      title: plain(su.value).slice(0, 90), location: lo ? plain(lo.value) : "",
       recurring: /^RRULE:/mi.test(body),
     });
   });
-  return out.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  return out.sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")));
 }
 
 function eventFromForm({ date, start, end, title, kind, travelMin }) {

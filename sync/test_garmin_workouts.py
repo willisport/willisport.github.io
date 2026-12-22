@@ -118,6 +118,24 @@ class Matching(unittest.TestCase):
         gw.sync_workouts(Broken(), wanted, state, log=msgs2.append)           # derselbe Inhalt wird nicht bei jedem Sync neu versucht
         self.assertEqual(msgs2, [])
 
+    def test_failed_removal_is_tried_again_the_next_day(self):
+        class Stuck(FakeApi):
+            stuck = True
+
+            def unschedule_workout(self, sid):
+                if self.stuck:
+                    raise OSError("garmin down")
+                super().unschedule_workout(sid)
+        api, day = Stuck(), date(2026, 11, 10)
+        state = gw.sync_workouts(api, gw.wanted_workouts(self.WEEKS, day), {}, log=lambda *_: None, today=day)
+        n = len(state["items"])
+        state = gw.sync_workouts(api, {}, state, log=lambda *_: None, today=day)
+        self.assertEqual(len(state["items"]), n)                              # noch nicht vergessen, sonst stuende es spaeter doppelt im Kalender
+        api.stuck = False
+        self.assertEqual(gw.sync_workouts(api, {}, state, log=lambda *_: None, today=day), state)
+        state = gw.sync_workouts(api, {}, state, log=lambda *_: None, today=date(2026, 11, 11))
+        self.assertEqual((state["items"], api.scheduled), ({}, {}))
+
 
 class NewUnits(unittest.TestCase):
     def test_easy_run_bike_stairs_and_ergo(self):
@@ -136,6 +154,66 @@ class NewUnits(unittest.TestCase):
     def test_treadmill_intervals_are_understood(self):
         w = gw.build_workout({"name": "VO2max-Intervalle", "detail": "5×3 min bei 13,5 km/h auf dem Laufband (1 % Steigung) · dazwischen je 3 min mit 7 km/h gehen/traben"})
         self.assertEqual(w["workoutName"], "Intervalle 5×3 min hart")
+
+
+class RealTexts(unittest.TestCase):
+    """Texte, wie der Planer sie heute schreibt - daran sind frueher lange und lockere Laeufe gescheitert."""
+
+    def name(self, unit_name, detail, **extra):
+        w = gw.build_workout({"name": unit_name, "detail": detail, **extra})
+        return w and w["workoutName"]
+
+    def test_rope_warmup_in_front_does_not_hide_the_run(self):
+        self.assertEqual(self.name("Langer Lauf", "Vorher Seil 3×100 · 10 km · Zone 2 (130–140 bpm) · 09:00 Uhr, nach dem Frühstück"), "Langer Lauf 10 km")
+        self.assertEqual(self.name("Zone-2-Lauf", "Vorher Seil 4×60 · 4 km · ganz locker"), "Zone-2-Lauf 4 km")
+        self.assertEqual(self.name("Zone-2-Lauf", "Text ohne Strecke", type="lauf", plannedKm=4.5), "Zone-2-Lauf 4,5 km")
+        self.assertEqual(self.name("VO2max-Intervalle", "Vorher Seil 3×100 · 5×4 min bei 13,5 km/h auf dem Laufband"), "Intervalle 5×4 min hart")
+        self.assertEqual(self.name("Backyard-Simulation", "Vorher Seil 3×100 · 40.2 km · 6 Runden à 6.7 km, jede volle Stunde"), "Backyard-Simulation 6×6,7 km")
+
+    def test_hill_training_uses_the_lap_button(self):
+        w = gw.build_workout({"name": "VO2max-Intervalle", "detail": "Vorher Seil 3×100 · 3 km locker zum Hügel (Puls 130–140) · 6× bergauf, je 60–90 s zügig · runter locker traben · danach 3 km locker zurück"})
+        self.assertEqual(w["workoutName"], "Hügeltraining 6×")
+        self.assertEqual(w["workoutSegments"][0]["workoutSteps"][1]["numberOfIterations"], 6)
+
+    def test_bike_with_a_pulse_limit(self):
+        w = gw.build_workout({"name": "Rad Zone 2", "detail": "Vorher Seil 2×60 · Puls max. 130, Watt egal · 40 min · 07:00 Uhr, nüchtern"})
+        self.assertEqual((w["workoutName"], w["workoutSegments"][0]["workoutSteps"][0]["targetValueTwo"]), ("Rad Zone 2 40 min", 130.0))
+
+    def test_every_key_run_of_the_real_planner_gets_a_workout(self):
+        import planner
+        weeks = planner.generate_plan({"settings": {"planMode": "allrounder", "hybridFrom": "2026-11-30"}}, date(2026, 12, 28), date(2027, 9, 26), date(2026, 12, 28))
+        runs = [u for w in weeks.values() for d in w["days"].values() for u in d["units"] if u["type"] == "lauf" and u["name"] in gw.KEY_UNITS]
+        self.assertGreater(len(runs), 60)
+        self.assertEqual([u["detail"] for u in runs if not gw.build_workout(u)], [])
+
+
+class MovesAndSickness(unittest.TestCase):
+    WEEKS = Matching.WEEKS
+
+    def keys(self, **ov):
+        return sorted(gw.wanted_workouts(self.WEEKS, date(2026, 11, 10), days_ahead=14, overrides=ov))
+
+    def test_moved_unit_is_scheduled_on_its_new_day(self):
+        self.assertEqual(self.keys(__moves={"2026-11-09|Mittwoch|VO2max-Intervalle": "2026-11-13"}), ["2026-11-13|VO2max-Intervalle@Mittwoch", "2026-11-14|Backyard-Simulation"])
+
+    def test_cancelled_unit_gets_none(self):
+        self.assertEqual(self.keys(**{"2026-11-11": {"units": {"VO2max-Intervalle": "skipped"}}}), ["2026-11-14|Backyard-Simulation"])
+
+    def test_nothing_from_the_first_day_of_an_open_sickness(self):
+        self.assertEqual(self.keys(__plan={"sick": {"from": "2026-11-12"}}), ["2026-11-11|VO2max-Intervalle"])
+        self.assertEqual(self.keys(__plan={"sick": {"from": "2026-11-08", "to": None}}), [])
+        self.assertEqual(len(self.keys(__plan={"sick": {"from": "2026-11-01", "to": "2026-11-08"}})), 2)
+
+    def test_failed_upload_is_tried_again_the_next_day_only(self):
+        class Broken(FakeApi):
+            def upload_workout(self, w):
+                raise OSError("garmin down")
+        wanted, quiet = gw.wanted_workouts(self.WEEKS, date(2026, 11, 10)), lambda *_: None
+        state = gw.sync_workouts(Broken(), wanted, {}, log=quiet, today=date(2026, 11, 10))
+        api = FakeApi()
+        self.assertEqual(gw.sync_workouts(api, wanted, state, log=quiet, today=date(2026, 11, 10)), state)
+        gw.sync_workouts(api, wanted, state, log=quiet, today=date(2026, 11, 11))
+        self.assertEqual(len(api.scheduled), 2)
 
 
 if __name__ == "__main__":

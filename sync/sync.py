@@ -1,13 +1,13 @@
 """
-Baut data/training-data.json aus Garmin + Strava + Renpho + data/plan-template.json.
+Baut data/training-data.enc.json und data/plan.enc.json aus Garmin, Gewicht und den Plan-Eingaben der Website.
 
 Aufruf:
     python sync.py
 
-Gedacht zum wiederholten Ausfuehren (z. B. per Windows-Aufgabenplanung alle
-15-30 Minuten). Einzelne Quellen duerfen fehlschlagen, ohne den ganzen Lauf
-abzubrechen - dann werden die zuletzt bekannten Werte fuer diesen Abschnitt
-beibehalten.
+Laeuft in GitHub Actions (sync.yml). Faellt eine Quelle aus (auch Garmin ganz),
+wird der Plan trotzdem mit den neuen Eingaben gerechnet und fuer die Messwerte
+gilt der letzte gute Stand (data/garmin-cache.enc.json). Nur wenn sich die
+Eingaben selbst nicht lesen lassen, bricht der Lauf ab und schreibt nichts.
 """
 
 import json
@@ -31,15 +31,16 @@ import health_bridge_source
 import crypto_utils
 import planner
 import calendar_source
-from plan_match import activities_on_date, unit_matches_activity
-from common import weekday_de, monday_of, iso_date, fmt_short, month_name_de
+import plan_match
+from plan_match import EXTRA, activities_on_date, count_pflicht, is_extra, is_sick, match_day, place_units, planned_detail, sick_ranges
+from common import WEEKDAYS_DE, map_garmin_type, weekday_de, monday_of, iso_date, fmt_short, month_name_de
 
 PLAN_PATH = ROOT / "data" / "plan-template.json"
 OUTPUT_PATH = ROOT / "data" / "training-data.json"
 ENCRYPTED_OUTPUT_PATH = ROOT / "data" / "training-data.enc.json"
 OVERRIDES_PATH = ROOT / "data" / "overrides.enc.json"
 PLAN_OUT_PATH = ROOT / "data" / "plan.enc.json"
-GARMIN_WORKOUTS_STATE = ROOT / "data" / "garmin-workouts-state.json"
+GARMIN_WORKOUTS_STATE = ROOT / "data" / "garmin-workouts.enc.json"
 
 LOCAL_TZ = ZoneInfo("Europe/Berlin")  # GitHub-Actions-Runner laufen in UTC - ohne das
 # faellt "heute" naeher an Mitternacht (v.a. 22-24 Uhr deutscher Zeit) faelschlich noch
@@ -155,21 +156,25 @@ def estimate_week_hours(plan: dict, week_type: str):
     return round(run_hours, 1), round(bike_hours, 1), round(strength_min / 60, 1)
 
 
-def build_week_days(plan: dict, wk_monday: datetime, activities: list, today: datetime, steps_by_date: dict) -> list:
-    week_override = plan.get("weekOverrides", {}).get(iso_date(wk_monday), {})
-    day_overrides = week_override.get("days", {})
-    return [
-        build_day(
-            plan["weekPattern"][i], wk_monday + timedelta(days=i), activities, today, steps_by_date,
-            day_override=day_overrides.get(plan["weekPattern"][i]["weekday"]),
-        )
-        for i in range(7)
-    ]
+def plan_days(plan: dict, wk_monday: datetime) -> list:
+    """Die 7 geplanten Tage einer Woche. Der Planer liefert fallbackNote nur, wenn sie zum Tag passt - der Hinweis der
+    alten Wochenvorlage darf dann nicht stehenbleiben."""
+    day_overrides = (plan.get("weekOverrides", {}).get(iso_date(wk_monday)) or {}).get("days") or {}
+    out = []
+    for pd in plan["weekPattern"]:
+        own = day_overrides.get(pd["weekday"])
+        out.append({**pd, "fallbackNote": None, **own, "weekday": pd["weekday"]} if own else pd)
+    return out
+
+
+def build_week_days(plan: dict, wk_monday: datetime, activities: list, today: datetime, steps_by_date: dict, moves: dict = None,
+                    known: str = None) -> list:
+    return build_days(plan_days(plan, wk_monday), iso_date(wk_monday), activities, today, steps_by_date, moves, known)
 
 
 def build_upcoming_plan(
     plan: dict, this_monday: datetime, activities: list, today: datetime, steps_by_date: dict,
-    weeks_ahead: int = 6, detail_weeks: int = 8,
+    weeks_ahead: int = 6, detail_weeks: int = 8, moves: dict = None, known: str = None,
 ) -> list:
     """detail_weeks: fuer die ersten paar Wochen wird zusaetzlich die volle
     Tag-fuer-Tag-Aufschluesselung mitgeliefert (Vorschau zum Vorausplanen im
@@ -195,69 +200,118 @@ def build_upcoming_plan(
             "bikeHours": bike_h,
             "strengthHours": strength_h,
             **({"note": override["note"]} if override and override.get("note") else {}),
-            **({"days": build_week_days(plan, wk_monday, activities, today, steps_by_date)} if i < detail_weeks else {}),
+            **({"days": build_week_days(plan, wk_monday, activities, today, steps_by_date, moves, known)} if i < detail_weeks else {}),
         })
     return out
 
 
-def build_day(plan_day: dict, date: datetime, activities: list, today: datetime, steps_by_date: dict, day_override: dict = None) -> dict:
-    date_str = iso_date(date)
-    day_acts = activities_on_date(activities, date_str)
-    # Der Planer liefert fallbackNote nur, wenn sie zum Tag passt - der Hinweis der alten Wochenvorlage darf dann nicht stehenbleiben
-    plan_day = {**plan_day, **({"fallbackNote": None, **day_override} if day_override else {})}
-    units = []
-    for pu in plan_day["units"]:
-        matched = next((a for a in day_acts if unit_matches_activity(pu, a)), None)
+def fmt_dist(km: float) -> str:
+    return f"{km:.1f}".rstrip("0").rstrip(".") + " km"
+
+
+def actual_text(acts: list) -> str:
+    """"6.2 km · 42 min · Ø 141 bpm" aus einer oder mehreren Aktivitaeten derselben Einheit."""
+    km, mins = sum(a.get("distanceKm") or 0 for a in acts), sum(a.get("durationMin") or 0 for a in acts)
+    hr = [(a["avgHr"], a.get("durationMin") or 1) for a in acts if a.get("avgHr")]
+    parts = [fmt_dist(km)] if km else []
+    if mins:
+        parts.append(f"{round(mins)} min")
+    if hr:
+        parts.append(f"Ø {round(sum(h * d for h, d in hr) / sum(d for _, d in hr))} bpm")
+    return " · ".join(parts)
+
+
+def extra_unit(a: dict):
+    """Aktivitaet, die zu keiner geplanten Einheit passt (z. B. spontaner Lauf statt Rad), als erledigte Zusatzeinheit - oder None."""
+    if (a.get("durationMin") or 0) < 10 or (a.get("type") == "lauf" and (a.get("distanceKm") or 0) < 1.0):
+        return None
+    if a.get("kind") == "ergo":
+        name, typ = "Rudern", "core"                      # kein "rad": Rudern sind keine Rad-Kilometer
+    elif a.get("type") in ("lauf", "rad", "kraft", "core"):
+        typ = a["type"]
+        name = {"lauf": "Lauf", "rad": "Rad", "kraft": "Krafttraining", "core": "Cardio/Mobility"}[typ]
+    else:
+        return None                                       # Gehen, Treppe und anderes: keine eigene Einheit
+    return {
+        "name": name + EXTRA, "type": typ, "tag": "extra", "status": "done",
+        "detail": f"{actual_text([a])} · nicht im Plan, von Garmin erkannt",
+        "why": "Hast du zusätzlich oder statt einer geplanten Einheit gemacht; zählt für die Wochensumme.",
+    }
+
+
+UNIT_FIELDS = ("keySession", "plannedDurationMin", "plannedKm", "planLabel", "title", "why", "setsNote", "exercises")
+
+
+def build_days(days: list, monday: str, activities: list, today: datetime, steps_by_date: dict, moves: dict = None, known: str = None) -> list:
+    """Geplante Tage einer Woche mit Status aus Garmin. Jede Einheit bleibt an ihrem Heimattag stehen (das Verschieben
+    macht die Seite); verglichen und als "ausgefallen" gewertet wird sie aber an dem Tag, auf den sie verschoben ist. known: Tag, bis zu dem Garmin Daten geliefert hat
+    (sonst heute) - was danach nicht erkannt wurde, bleibt offen statt "ausgefallen"."""
+    today_str = iso_date(today)
+    done, extras = {}, {}
+    entries = place_units(days, monday, moves)
+    for day in {e["date"] for e in entries} | {plan_match.add_days(monday, i) for i in range(7)}:
+        todo = [e for e in entries if e["date"] == day]
+        found, rest = match_day([e["unit"] for e in todo], activities_on_date(activities, day))
+        for i, acts in found.items():
+            done[(todo[i]["home"], todo[i]["pos"])] = acts
+        if day <= today_str:
+            extras[day] = [x for x in map(extra_unit, rest) if x]
+
+    results = {}
+    for e in entries:
+        pu, acts = e["unit"], done.get((e["home"], e["pos"]))
         detail = pu.get("detail", "")
-        if matched:
-            status = "done"
-            # Bei Lauf/Rad die tatsaechlich gefahrene/gelaufene Distanz zeigen statt der
-            # geplanten - sonst steht nach einem spontanen Halbmarathon weiter "12 km" da.
-            if pu["type"] in ("lauf", "rad") and matched.get("distanceKm"):
-                dist = matched["distanceKm"]
-                dist_str = f"{dist:.1f}".rstrip("0").rstrip(".") + " km"
-                hr_str = f" · Ø {round(matched['avgHr'])} bpm" if matched.get("avgHr") else ""
-                dur_str = f" · {round(matched['durationMin'])} min" if matched.get("durationMin") else ""
-                detail = f"{dist_str}{dur_str}{hr_str} (geplant: {detail})"
-        elif date.date() < today.date():
-            status = "skipped"
-        else:
-            status = "planned"
-        units.append({
-            "name": pu["name"], "type": pu["type"], "tag": pu["tag"],
-            "status": status, "detail": detail,
-            **({"keySession": True} if pu.get("keySession") else {}),
-            **({"plannedDurationMin": pu["plannedDurationMin"]} if pu.get("plannedDurationMin") else {}),
-            **({"planLabel": pu["planLabel"]} if pu.get("planLabel") else {}),
-            **({"title": pu["title"]} if pu.get("title") else {}),
-            **({"why": pu["why"]} if pu.get("why") else {}),
-            **({"exercises": pu["exercises"]} if pu.get("exercises") else {}),
+        if acts and pu["type"] in ("lauf", "rad") and sum(a.get("distanceKm") or 0 for a in acts):
+            # die tatsaechliche Strecke zeigen statt der geplanten - sonst steht nach einem spontanen Halbmarathon weiter "12 km" da
+            detail = f"{actual_text(acts)} (geplant: {detail})"
+        status = "done" if acts is not None else "skipped" if e["date"] < (known or today_str) else "planned"
+        results.setdefault(e["home"], []).append({
+            "name": pu["name"], "type": pu["type"], "tag": pu["tag"], "status": status, "detail": detail,
+            **{k: pu[k] for k in UNIT_FIELDS if pu.get(k)},
         })
-    # Aktivitaeten, die zu keiner geplanten Einheit passen (z. B. spontaner Lauf statt Rad): als erledigte Zusatzeinheit zeigen
-    if date.date() <= today.date():
-        names = {"lauf": "Lauf", "rad": "Rad", "kraft": "Krafttraining"}
-        for a in day_acts:
-            if a.get("type") not in names or (a.get("durationMin") or 0) < 10:
-                continue
-            if a["type"] == "lauf" and (a.get("distanceKm") or 0) < 1.0:
-                continue                                      # z. B. Rueckwaertsgehen auf dem Laufband, das Garmin als Lauf aufzeichnet
-            if any(unit_matches_activity(pu, a) for pu in plan_day["units"]):
-                continue
-            km = f"{a['distanceKm']:.1f}".rstrip("0").rstrip(".") + " km · " if a.get("distanceKm") else ""
-            hr = f" · Ø {round(a['avgHr'])} bpm" if a.get("avgHr") else ""
-            units.append({
-                "name": f"{names[a['type']]} (zusätzlich)", "type": a["type"], "tag": "extra", "status": "done",
-                "detail": f"{km}{round(a['durationMin'])} min{hr} · nicht im Plan, von Garmin erkannt",
-                "why": "Hast du zusätzlich oder statt einer geplanten Einheit gemacht; zählt für die Wochensumme.",
-            })
-    out = {"date": date_str, "weekday": plan_day["weekday"], "focus": plan_day["focus"], "units": units}
-    if plan_day.get("fallbackNote"):
-        out["fallbackNote"] = plan_day["fallbackNote"]
-    day_steps = steps_by_date.get(date_str)
-    if day_steps:
-        out["steps"] = day_steps.get("steps")
-        out["stepGoal"] = day_steps.get("stepGoal")
+
+    out = []
+    for d in days:
+        iso = plan_match.add_days(monday, WEEKDAYS_DE.index(d["weekday"]))
+        row = {"date": iso, "weekday": d["weekday"], "focus": d["focus"], "units": results.get(d["weekday"], []) + extras.get(iso, [])}
+        for k in ("fallbackNote", "depart", "travelMin"):
+            if d.get(k):
+                row[k] = d[k]
+        steps = steps_by_date.get(iso)
+        if steps:
+            row["steps"], row["stepGoal"] = steps.get("steps"), steps.get("stepGoal")
+        out.append(row)
     return out
+
+
+def build_day(plan_day: dict, date: datetime, activities: list, today: datetime, steps_by_date: dict) -> dict:
+    """Ein einzelner Tag (ohne Verschiebungen)."""
+    plan_day = {**plan_day, "weekday": weekday_de(date)}
+    return build_days([plan_day], iso_date(monday_of(date)), activities, today, steps_by_date)[0]
+
+
+def keep_past_days(generated: dict, stored_weeks: dict, today_iso: str, sick: list) -> None:
+    """Vergangene Tage behalten den Plan, der damals galt (aus dem zuletzt gespeicherten plan.enc.json).
+
+    Sonst schreibt jeder Sync die Vergangenheit mit den heutigen Einstellungen neu: Einheiten verschwinden, sobald ihr Tag
+    vorbei ist, Haken haengen in der Luft und die Quote einer alten Woche aendert sich noch Wochen spaeter."""
+    for monday, week in generated.items():
+        old_days = ((stored_weeks or {}).get(monday) or {}).get("days") or {}
+        for i, wd in enumerate(WEEKDAYS_DE):
+            iso, old = plan_match.add_days(monday, i), old_days.get(wd)
+            if iso >= today_iso or not old or "units" not in old:
+                continue
+            if is_sick(sick, iso) and "Krank" not in str(old.get("focus") or ""):
+                continue                                  # nachtraeglich krank gemeldet: der neue Plan zeigt die Pause
+            fresh = {u["name"]: u for u in reversed((week["days"].get(wd) or {}).get("units") or [])}
+            units = []
+            for u in old["units"]:
+                if is_extra(u):
+                    continue                              # erkennt der Abgleich mit Garmin gleich wieder
+                own = {k: v for k, v in u.items() if k != "status"}
+                units.append({**{k: v for k, v in fresh.get(u["name"], {}).items() if k in ("matchHint", "exercises", "title", "plannedKm", "setsNote")},
+                              **own, "detail": planned_detail(u), **({"ownList": True} if u.get("exercises") else {})})
+            week["days"][wd] = {**(week["days"].get(wd) or {}), "fallbackNote": old.get("fallbackNote"), "focus": old.get("focus") or "", "units": units}
 
 
 def hr_weighted_share(acts: list, low: float, high: float) -> float:
@@ -320,7 +374,7 @@ def detect_overload(trend: list):
     if unbalanced_hrv_days >= 2:
         reasons.append("HRV mehrere Tage unausgeglichen")
     if rhr_elevated:
-        reasons.append("Ruhepuls zuletzt erhoeht")
+        reasons.append("Ruhepuls zuletzt erhöht")
 
     if len(reasons) >= 2:
         return {"reasons": reasons}
@@ -336,24 +390,6 @@ def load_trend_note(load_vs_avg_pct: int):
     if load_vs_avg_pct >= 50:
         return {"level": "medium", "text": f"Belastung {load_vs_avg_pct}% über dem 4-Wochen-Schnitt – Umfang steigt zügig, auf Beine/Erholung achten."}
     return None
-
-
-def pflicht_completion_pct(week_days: list, today: datetime):
-    """Anteil der Pflicht-Einheiten, die tatsaechlich erledigt wurden - nur Tage bis
-    heute zaehlen mit, noch bevorstehende Tage der Woche sollen die Quote nicht
-    kuenstlich verwaessern."""
-    today_str = iso_date(today)
-    total, done = 0, 0
-    for d in week_days:
-        if d["date"] > today_str:
-            continue
-        for u in d["units"]:
-            if u["tag"] != "pflicht":
-                continue
-            total += 1
-            if u["status"] == "done":
-                done += 1
-    return round(done / total * 100) if total > 0 else None
 
 
 def weight_avg_in_week(weights: list, monday_str: str, sunday_str: str, fallback=None):
@@ -385,38 +421,95 @@ def manual_body_weights(plan_inputs: dict) -> list:
     return sorted(out, key=lambda w: w["date"])
 
 
-def load_plan_inputs(dek: bytes) -> dict:
-    """Plan-Eingaben (Dienstplan, Termine, Krankheit, Fortschritt, Uebungen), die der
-    Browser verschluesselt in overrides.enc.json ablegt."""
+class InputsUnreadable(RuntimeError):
+    """Die Eingaben der Website sind da, lassen sich aber nicht lesen."""
+
+
+def load_overrides(dek: bytes) -> tuple:
+    """(Eingaben der Website, Kennung ihrer Datei) oder ({}, None), wenn es sie nicht gibt.
+    Unlesbar trotz Schluessel = Abbruch: mit leeren Eingaben wuerde der ganze Plan ueberschrieben."""
     if not (dek and OVERRIDES_PATH.exists()):
+        return {}, None
+    try:
+        enc = load_json(OVERRIDES_PATH)
+        overrides = crypto_utils.decrypt_json(dek, enc)
+        if not isinstance(overrides, dict):
+            raise ValueError("kein Objekt")
+    except Exception as e:
+        raise InputsUnreadable(f"overrides.enc.json nicht lesbar ({type(e).__name__})") from e
+    return overrides, enc.get("iv")
+
+
+def plan_inputs_of(overrides: dict) -> dict:
+    """Plan-Eingaben (Dienstplan, Termine, Krankheit, Fortschritt, Uebungen) fuer den Planer."""
+    return {**(overrides.get("__plan") or {}), "deload": overrides.get("__deload") or {}}
+
+
+def load_encrypted(path: Path, dek: bytes) -> dict:
+    """Entschluesselte Datei oder {} (fehlt / kein Schluessel / unlesbar)."""
+    if not (dek and path.exists()):
         return {}
     try:
-        overrides = crypto_utils.decrypt_json(dek, load_json(OVERRIDES_PATH))
+        data = crypto_utils.decrypt_json(dek, load_json(path))
+        return data if isinstance(data, dict) else {}
     except Exception as e:
-        print(f"  [warn] Overrides nicht lesbar, Plan laeuft ohne Eingaben: {e}")
+        print(f"  [warn] {path.name} nicht lesbar: {type(e).__name__}")
         return {}
-    inputs = dict(overrides.get("__plan") or {})
-    inputs["deload"] = overrides.get("__deload") or {}
-    return inputs
+
+
+def garmin_error_text(e: Exception) -> str:
+    """Kurzer Text fuer die Seite, warum es keine neuen Werte gibt (ohne technische Einzelheiten)."""
+    raw = f"{type(e).__name__} {e}".lower()
+    if "mfa" in raw or "eof" in raw:
+        return "Garmin will einen Bestätigungscode"
+    if any(w in raw for w in ("auth", "login", "token", "401", "403")):
+        return "Garmin-Anmeldung klappt gerade nicht"
+    if "429" in raw or "too many" in raw:
+        return "Garmin bremst gerade (zu viele Anfragen)"
+    return "Garmin ist gerade nicht erreichbar"
+
+
+def activities_since(cache: dict, start_iso: str) -> list:
+    return [a for a in cache.get("activities") or [] if (a.get("startTime") or "")[:10] >= start_iso]
+
+
+def fetch_garmin(start: datetime, today: datetime, cache: dict) -> tuple:
+    """(Schnittstelle, Messwerte). Wirft einen Fehler, wenn Anmeldung oder Aktivitaeten scheitern. Liefert nur eine
+    einzelne Abfrage nichts, gilt dafuer der letzte gute Wert."""
+    api = garmin_source.get_client()
+    got = {"activities": garmin_source.fetch_activities(api, start, today)}
+    if not got["activities"] and activities_since(cache, iso_date(start)):
+        raise RuntimeError("Garmin lieferte keine einzige Aktivitaet")      # leere Antwort: sonst gaelte alles als ausgefallen
+    got["sleepDate"], got["sleep"] = iso_date(today), garmin_source.fetch_daily_metrics(api, today)
+    got["hrv"] = garmin_source.fetch_hrv_history(api, today)
+    got["vo2max"] = garmin_source.fetch_vo2max_history(api, today, days=WINDOW_WEEKS * 7 + 60)
+    got["steps"] = garmin_source.fetch_steps_history(api, start, today)
+    got["recovery"] = garmin_source.fetch_recovery_trend(api, today)
+    got["race"] = garmin_source.fetch_race_predictions(api)
+    for k in ("hrv", "vo2max", "steps", "recovery", "race"):
+        if not got[k]:
+            got[k] = cache.get(k) or got[k]
+    return api, got
 
 
 def compute_shoes(raw_shoes, activities, previous_shoes, window_start_iso):
-    """Laufkilometer je Schuhpaar (ab Starttag). Tageswerte werden gemerkt, damit Kilometer
-    aus der Zeit vor dem 8-Wochen-Fenster nicht verloren gehen."""
+    """Laufkilometer je Schuhpaar (ab Starttag). Jeder Tageswert wird gemerkt: was aus dem Zeitfenster gefallen ist oder
+    Garmin gerade nicht liefert, zaehlt weiter mit. Gehen auf dem Laufband nutzt den Schuh auch ab und zaehlt hier mit."""
     prev = {sh.get("id"): sh for sh in (previous_shoes or [])}
     out = []
     for sh in raw_shoes or []:
         sid, start = sh.get("id"), sh.get("startDate")
         if not sid or not start:
             continue
-        daily = dict((prev.get(sid) or {}).get("daily") or {})
-        for d in [d for d in daily if d >= window_start_iso]:
-            del daily[d]                      # im Fenster zaehlt der frische Garmin-Stand
+        end = sh.get("endDate") or "9999"
+        fresh = {}
         for a in activities:
             d = (a.get("startTime") or "")[:10]
-            if a.get("type") != "lauf" or not d or d < start or (sh.get("endDate") and d > sh["endDate"]):
-                continue
-            daily[d] = round(daily.get(d, 0) + (a.get("distanceKm") or 0), 2)
+            in_shoe = a.get("type") == "lauf" or map_garmin_type(a.get("rawType")) == "lauf"
+            if in_shoe and d >= window_start_iso and start <= d <= end:
+                fresh[d] = round(fresh.get(d, 0) + (a.get("distanceKm") or 0), 2)
+        old = {d: km for d, km in ((prev.get(sid) or {}).get("daily") or {}).items() if start <= d <= end}
+        daily = {**old, **fresh}                   # an einem Tag mit frischen Laeufen gilt der frische Stand
         km = round(float(sh.get("startKm") or 0) + sum(daily.values()), 1)
         out.append({"id": sid, "name": sh.get("name") or "Laufschuh", "startDate": start, "retireKm": sh.get("retireKm") or 700,
                     "startKm": sh.get("startKm") or 0, "retired": bool(sh.get("retired")), "km": km, "daily": daily})
@@ -441,15 +534,27 @@ def write_encrypted_if_changed(path: Path, obj, dek: bytes, compress: bool = Fal
 def main():
     print(f"[{datetime.now().isoformat(timespec='seconds')}] Sync startet...")
     plan = load_json(PLAN_PATH)
-    previous = load_json(OUTPUT_PATH) if OUTPUT_PATH.exists() else {}
-
     today = datetime.now(LOCAL_TZ).replace(tzinfo=None)
     this_monday = monday_of(today)
     window_start = this_monday - timedelta(weeks=WINDOW_WEEKS - 1)
+    last_month_end = today.replace(day=1) - timedelta(days=1)
+    last_month_start = last_month_end.replace(day=1)
+    fetch_start = min(window_start, last_month_start)      # der ganze Vormonat gehoert zum Monatsvergleich, auch wenn er laenger her ist
 
     dek_b64 = os.environ.get("DATA_ENCRYPTION_KEY")
     dek = crypto_utils.unb64(dek_b64) if dek_b64 else None
-    plan_inputs = load_plan_inputs(dek)
+    try:
+        overrides, inputs_rev = load_overrides(dek)
+    except InputsUnreadable as e:
+        print(f"[FEHLER] {e} - breche ab, es wird nichts geschrieben.")
+        sys.exit(1)
+    plan_inputs = plan_inputs_of(overrides)
+    moves = overrides.get("__moves") or {}
+    # Letzter Stand: im Workflow gibt es nur die verschluesselte Datei, die unverschluesselte nur am PC
+    previous = load_encrypted(ENCRYPTED_OUTPUT_PATH, dek) or (load_json(OUTPUT_PATH) if OUTPUT_PATH.exists() else {})
+    prev_body = (previous.get("today") or {}).get("body") or {}
+    cache_path = ENCRYPTED_OUTPUT_PATH.with_name("garmin-cache.enc.json")      # letzter guter Garmin-Stand, nur fuer den Sync (die Seite laedt ihn nicht)
+    cache = load_encrypted(cache_path, dek)
     today_d = today.date()
     ics_added = calendar_source.merge_into_inputs(
         plan_inputs, calendar_source.load_events(os.environ.get("CALENDAR_ICS_URL"), this_monday.date()))
@@ -460,43 +565,51 @@ def main():
     except Exception as e:
         print(f"  [warn] Anfragen-Aufraeumen uebersprungen: {e}")
 
-    # --- Garmin (einzige Aktivitaetsquelle + Gesundheitsdaten) ---
+    # --- Garmin (einzige Aktivitaetsquelle + Gesundheitsdaten). Streikt Garmin, gilt der letzte gute Stand: ein neuer
+    # Dienstplan oder eine Krankmeldung muss trotzdem in den Plan. ---
+    api, garmin_error = None, None
     try:
-        api = garmin_source.get_client()
-        activities = garmin_source.fetch_activities(api, window_start, today)
-        sleep_today = garmin_source.fetch_daily_metrics(api, today)
-        hrv_baseline = garmin_source.fetch_hrv_baseline(api, today)
-        vo2max_history = garmin_source.fetch_vo2max_history(api, today, days=WINDOW_WEEKS * 7 + 60)
-        vo2max = vo2max_history[-1]["value"] if vo2max_history else None
-        steps_history = garmin_source.fetch_steps_history(api, window_start, today)
-        recovery_trend = garmin_source.fetch_recovery_trend(api, today)
-        race_predictions = garmin_source.fetch_race_predictions(api)
-        print(f"  Garmin: {len(activities)} Aktivitaeten geladen")
-    except Exception as e:
-        print(f"[FEHLER] Garmin-Sync fehlgeschlagen, breche ab: {e}")
-        sys.exit(1)
+        api, garmin = fetch_garmin(fetch_start, today, cache)
+        print(f"  Garmin: {len(garmin['activities'])} Aktivitaeten geladen")
+    except (Exception, SystemExit) as e:
+        if not cache:
+            print(f"[FEHLER] Garmin-Sync fehlgeschlagen und kein letzter Stand vorhanden, breche ab: {type(e).__name__}")
+            sys.exit(1)
+        garmin, garmin_error = cache, garmin_error_text(e)
+        print(f"  [warn] {garmin_error} ({type(e).__name__}) - rechne mit dem letzten guten Stand")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="minutes")
+    garmin_at = now_iso if not garmin_error else previous.get("garminAt") or previous.get("syncedAt")      # letzter guter Garmin-Stand
+    known = min(iso_date(today), garmin_at[:10]) if garmin_error and garmin_at else None
+    activities = sorted(garmin.get("activities") or [], key=lambda a: a.get("startTime") or "", reverse=True)
+    sleep_today = garmin.get("sleep") or {}
+    if garmin.get("sleepDate") != iso_date(today):
+        sleep_today = {k: None for k in sleep_today}       # Schlaf von gestern nicht als heutigen zeigen
+    hrv_history, steps_history = garmin.get("hrv") or {}, garmin.get("steps") or {}
+    last_nights = [v for d, v in hrv_history.items() if d >= iso_date(today - timedelta(days=14))]
+    hrv_baseline = round(sum(last_nights) / len(last_nights)) if last_nights else None
+    vo2max_history, recovery_trend, race_predictions = garmin.get("vo2max") or [], garmin.get("recovery") or [], garmin.get("race") or {}
+    vo2max = vo2max_history[-1]["value"] if vo2max_history else prev_body.get("vo2max")
 
     # --- Gewicht: bevorzugt Apple Health (per Kurzbefehl -> health-weight-bridge),
-    # sonst Renpho direkt als Rueckfallebene. ---
-    weights = []
-    garmin_weights = garmin_source.fetch_weight_history(api, window_start, today)
-    if garmin_weights:
-        print(f"  Gewicht (Garmin Connect): {garmin_weights[-1]['weightKg']} kg am {garmin_weights[-1]['date']}")
+    # sonst Renpho direkt als Rueckfallebene. Messungen der Geraete werden gemerkt (die Bridge liefert immer nur die letzte). ---
+    device_weights = cache.get("weights") or []
+    if api:
+        garmin_weights = garmin_source.fetch_weight_history(api, window_start, today)
+        if garmin_weights:
+            print(f"  Gewicht: {len(garmin_weights)} Werte aus Garmin Connect")
+        device_weights = merge_weight_lists(device_weights, garmin_weights)
     try:
         latest = health_bridge_source.fetch_latest_weight()
         if latest:
-            print(f"  Gewicht (Apple Health via Bridge): {latest['weightKg']} kg am {latest['date']}")
-            weights = [latest]
+            print("  Gewicht: Wert aus Apple Health")
+            device_weights = merge_weight_lists(device_weights, [latest])
     except Exception as e:
-        print(f"  [warn] health-weight-bridge nicht erreichbar: {e}")
-    weights = merge_weight_lists(garmin_weights, weights)
+        print(f"  [warn] health-weight-bridge nicht erreichbar: {type(e).__name__}")
 
     # Von Hand auf der Website eingetragenes Gewicht (overrides __plan.bodyWeights = {"YYYY-MM-DD": kg}).
     # Gewinnt am selben Tag gegen Waage/Garmin; mit Wert von heute wird Renpho gar nicht erst gefragt.
     manual_weights = manual_body_weights(plan_inputs)
-    if manual_weights:
-        weights = merge_weight_lists(weights, manual_weights)
-        print(f"  Gewicht (von Hand): {manual_weights[-1]['weightKg']} kg am {manual_weights[-1]['date']}")
+    weights = merge_weight_lists(device_weights, manual_weights)
 
     # Renpho-Fallback: jeder Login (auch ein wiederverwendeter, abgelaufener Token) kann
     # die Renpho-App auf dem Handy ausloggen (nur eine Sitzung pro Konto). Deshalb nur
@@ -507,23 +620,21 @@ def main():
             try:
                 renpho_weights = renpho_source.fetch_weight_history()
                 print(f"  Renpho: {len(renpho_weights)} Gewichtsmessungen geladen")
-                if renpho_weights:
-                    weights = merge_weight_lists(garmin_weights, renpho_weights)
+                device_weights = merge_weight_lists(renpho_weights, device_weights)
+                weights = merge_weight_lists(device_weights, manual_weights)
             except Exception as e:
-                print(f"  [warn] Renpho-Sync uebersprungen: {e}")
+                print(f"  [warn] Renpho-Sync uebersprungen: {type(e).__name__}")
         else:
             print(f"  Renpho: ausserhalb des taeglichen Zeitfensters ({RENPHO_HOUR_UTC} Uhr UTC) uebersprungen, letzter Stand behalten")
-    if not weights:
-        prev_weight = (previous.get("today") or {}).get("body", {}).get("weightKg")
-        if prev_weight:
-            weights = [{"date": iso_date(today), "weightKg": prev_weight}]
+    if not weights and prev_body.get("weightKg"):
+        weights = [{"date": prev_body.get("weightDate") or (previous.get("today") or {}).get("date") or iso_date(today), "weightKg": prev_body["weightKg"]}]
 
     # --- Zielwerte (FTP, Pace) aus Garmin; bei Ausfall letzter bekannter Stand ---
     metrics = {}
     try:
-        metrics = garmin_source.fetch_training_metrics(api)
+        metrics = garmin_source.fetch_training_metrics(api) if api else {}
     except Exception as e:
-        print(f"  [warn] Trainingskennzahlen nicht verfuegbar: {e}")
+        print(f"  [warn] Trainingskennzahlen nicht verfuegbar: {type(e).__name__}")
     prev_metrics = ((previous.get("planState") or {}).get("metrics")) or {}
     for k in ("ftpW", "ftpDate", "ftpStale", "ltHr"):
         if metrics.get(k) is None and prev_metrics.get(k) is not None:
@@ -534,39 +645,45 @@ def main():
         metrics["pace5kSec"] = prev_metrics["pace5kSec"]
     plan_inputs["metrics"] = metrics
 
-    # 4 Wochen zurueck mitplanen: Push/Pull/Beine-Abstand und Lauffolgen kennen so die Vorwoche (sonst Pull am Dienstag nach Pull am Sonntag),
-    # und die Website kann zurueckblaettern
+    # Immer ab Programmstart rechnen: jede Woche haengt an der davor (Beintage, Ruhetag, Lauffolgen). Mit wanderndem Anfang wuerde der Plan
+    # an manchen Montagen umspringen. Behalten werden 4 Wochen zurueck, damit die Website zurueckblaettern kann.
     gen_from = max(this_monday.date() - timedelta(days=28), planner.PROGRAM_START_MONDAY)
-    generated = planner.generate_plan(plan_inputs, gen_from, MACRO_GOAL_DATE.date(), today_d, plan.get("library"))
+    stored_weeks = load_encrypted(PLAN_OUT_PATH, dek).get("weeks") or {}
+    this_week = (stored_weeks.get(iso_date(this_monday)) or {}).get("days") or {}
+    planned_before = {iso_date(this_monday + timedelta(days=i)): [u["name"] for u in (this_week.get(wd) or {}).get("units") or [] if not is_extra(u)]
+                      for i, wd in enumerate(WEEKDAYS_DE) if i < today.weekday()}
+    generated = planner.generate_plan(plan_inputs, planner.PROGRAM_START_MONDAY, MACRO_GOAL_DATE.date(), today_d, plan.get("library"), planned_before)
+    generated = {m: w for m, w in generated.items() if m >= gen_from.isoformat()}
+    sick = sick_ranges(plan_inputs, iso_date(today))
+    keep_past_days(generated, stored_weeks, iso_date(today), sick)
     plan["weekOverrides"] = {**plan.get("weekOverrides", {}), **generated}
     print(f"  Plan: {len(generated)} Wochen generiert ab {gen_from} "
           f"({len(plan_inputs.get('shifts') or {})} Schichten, {len(plan_inputs.get('events') or [])} Termine)")
 
     # Garmin-Workouts: besondere Laeufe als strukturiertes Workout im Garmin-Kalender (Name = spaeterer Aktivitaetsname)
     try:
-        if planner.normalize_inputs(plan_inputs)["settings"].get("garminWorkouts", True):
+        if api and planner.normalize_inputs(plan_inputs)["settings"].get("garminWorkouts", True):
             import garmin_workouts
-            try:
-                old_state = json.loads(GARMIN_WORKOUTS_STATE.read_text(encoding="utf-8"))
-            except Exception:
-                old_state = {}
-            new_state = garmin_workouts.sync_workouts(api, garmin_workouts.wanted_workouts(generated, today_d), old_state)
+            old_state = load_encrypted(GARMIN_WORKOUTS_STATE, dek)
+            if not old_state and GARMIN_WORKOUTS_STATE.exists():
+                raise RuntimeError("gemerkter Stand nicht lesbar")          # sonst legte er jedes Workout ein zweites Mal an
+            new_state = garmin_workouts.sync_workouts(api, garmin_workouts.wanted_workouts(generated, today_d, overrides=overrides), old_state, today=today_d)
             if new_state != (old_state or {"items": {}}):
-                GARMIN_WORKOUTS_STATE.write_text(json.dumps(new_state, indent=1, sort_keys=True), encoding="utf-8")
+                write_encrypted_if_changed(GARMIN_WORKOUTS_STATE, new_state, dek)
     except Exception as e:  # noqa: BLE001 - Workouts sind ein Extra und duerfen den Sync nie abbrechen
-        print(f"  [warn] Garmin-Workouts uebersprungen: {type(e).__name__}: {e}")
+        print(f"  [warn] Garmin-Workouts uebersprungen: {type(e).__name__}")
 
     # --- Woche bauen ---
     week_type, week_label = week_type_and_label(plan, this_monday)
     this_meta = (plan["weekOverrides"].get(iso_date(this_monday)) or {}).get("meta")
     targets = (this_meta or {}).get("targets") or plan["targetsByType"][week_type]
     weeks_to_goal = max(1, (MACRO_GOAL_DATE - this_monday).days // 7)
-    upcoming_plan = build_upcoming_plan(plan, this_monday, activities, today, steps_history, weeks_ahead=weeks_to_goal)
+    upcoming_plan = build_upcoming_plan(plan, this_monday, activities, today, steps_history, weeks_ahead=weeks_to_goal, moves=moves, known=known)
 
     week_override = plan.get("weekOverrides", {}).get(iso_date(this_monday), {})
     if week_override.get("note"):
         week_label = f"{week_label} · {week_override['note']}"
-    week_days = build_week_days(plan, this_monday, activities, today, steps_history)
+    week_days = build_week_days(plan, this_monday, activities, today, steps_history, moves, known)
     week_start_str, week_end_str = iso_date(this_monday), iso_date(this_monday + timedelta(days=6))
     week_acts = [a for a in activities if week_start_str <= (a["startTime"] or "")[:10] <= week_end_str]
 
@@ -611,12 +728,13 @@ def main():
         "units": today_plan_units,
         "sleep": {**sleep_today, "hrvBaseline": hrv_baseline},
         "body": {
-            "weightKg": weight_on_or_before(weights, iso_date(today), fallback=(previous.get("today") or {}).get("body", {}).get("weightKg")),
+            "weightKg": weight_on_or_before(weights, iso_date(today), fallback=prev_body.get("weightKg")),
+            "weightDate": next((w["date"] for w in reversed(weights) if w["date"] <= iso_date(today)), prev_body.get("weightDate")),
             "vo2max": vo2max,
         },
         "steps": week_days[today_idx].get("steps"),
         "stepGoal": week_days[today_idx].get("stepGoal"),
-        "overloadWarning": detect_overload(recovery_trend),
+        "overloadWarning": detect_overload([r for r in recovery_trend if (r.get("date") or "") >= iso_date(today - timedelta(days=4))]),
     }
 
     # --- Verlauf: Wochen-/Monatsvergleich + Log ---
@@ -626,69 +744,98 @@ def main():
         if iso_date(last_monday) <= (a["startTime"] or "")[:10] <= iso_date(last_monday + timedelta(days=6))
     ]
     this_month_str = today.strftime("%Y-%m")
-    first_of_month = today.replace(day=1)
-    last_month_end = first_of_month - timedelta(days=1)
-    last_month_start = last_month_end.replace(day=1)
     this_month_acts = [a for a in activities if (a["startTime"] or "").startswith(this_month_str)]
     last_month_acts = [
         a for a in activities
         if iso_date(last_month_start) <= (a["startTime"] or "")[:10] <= iso_date(last_month_end)
     ]
 
+    def km_of(acts):
+        return round(sum(a.get("distanceKm") or 0 for a in acts if a["type"] in ("lauf", "rad")), 1)
+
+    def until(acts, last_iso):
+        """Vergleich auf gleicher Hoehe: nur bis zum gleichen Wochentag bzw. Tag im Monat."""
+        part = [a for a in acts if (a["startTime"] or "")[:10] <= last_iso]
+        return {"sameDayKm": km_of(part), "sameDaySessions": len(part)}
+
+    same_day_last_week = iso_date(today - timedelta(weeks=1))
+    same_day_last_month = iso_date(last_month_start.replace(day=min(today.day, last_month_end.day)))
     history = {
         "weekCompare": {
             "thisWeek": {"label": f"{fmt_short(week_start_str)}–{fmt_short(week_end_str)}",
                          "distanceKm": volume_km, "sessions": len(week_acts)},
             "lastWeek": {"label": f"{fmt_short(iso_date(last_monday))}–{fmt_short(iso_date(last_monday + timedelta(days=6)))}",
-                         "distanceKm": round(sum(a["distanceKm"] for a in last_week_acts if a["type"] in ("lauf", "rad")), 1),
-                         "sessions": len(last_week_acts)},
+                         "distanceKm": km_of(last_week_acts), "sessions": len(last_week_acts), **until(last_week_acts, same_day_last_week)},
         },
         "monthCompare": {
-            "thisMonth": {"label": month_name_de(today), "distanceKm": round(sum(a["distanceKm"] for a in this_month_acts if a["type"] in ("lauf", "rad")), 1), "sessions": len(this_month_acts)},
-            "lastMonth": {"label": month_name_de(last_month_end), "distanceKm": round(sum(a["distanceKm"] for a in last_month_acts if a["type"] in ("lauf", "rad")), 1), "sessions": len(last_month_acts)},
+            "thisMonth": {"label": month_name_de(today), "distanceKm": km_of(this_month_acts), "sessions": len(this_month_acts)},
+            "lastMonth": {"label": month_name_de(last_month_end), "distanceKm": km_of(last_month_acts), "sessions": len(last_month_acts), **until(last_month_acts, same_day_last_month)},
         },
         "log": [
             {
                 "date": (a["startTime"] or "")[:10], "weekday": weekday_de(datetime.strptime((a["startTime"] or iso_date(today))[:10], "%Y-%m-%d")),
-                "name": a["name"], "type": a["type"],
+                "name": a["name"], "type": a["type"], **({"kind": a["kind"]} if a.get("kind") else {}),
                 "distanceKm": a["distanceKm"], "durationMin": round(a["durationMin"]),
                 "note": f"Ø {round(a['avgHr'])} bpm" if a.get("avgHr") else "",
             }
             for a in activities[:20]
         ],
+        # Naechte der letzten 4 Wochen fuer die Bilder im Verlauf; fehlende Werte werden weggelassen
+        "recovery": [{"date": r["date"], **{k: v for k, v in (("sleepMin", r.get("sleepMin")), ("sleepScore", r.get("sleepScore")),
+                                                              ("restingHr", r.get("restingHr")), ("hrv", hrv_history.get(r["date"]))) if v is not None}}
+                     for r in recovery_trend if r.get("date")],
     }
 
     # --- Performance: letzte 8 Wochen + Session-Verlaeufe ---
+    profile = plan["profile"]
+
+    def steady_run(a, hr_low, hr_high):
+        """Nur echte lockere Laeufe zaehlen fuers Tempo: ab 2 km, 4:30 bis 8:30 min/km, Puls im Bereich."""
+        return (a["type"] == "lauf" and (a.get("distanceKm") or 0) >= 2 and 270 <= (a.get("paceSecPerKm") or 0) <= 510
+                and hr_low <= (a.get("avgHr") or 0) <= hr_high)
+
+    prev_perf = {w.get("monday"): w for w in ((previous.get("performance") or {}).get("weeks") or [])}
     perf_weeks = []
     for w in range(WINDOW_WEEKS - 1, -1, -1):
         wk_monday = this_monday - timedelta(weeks=w)
         wk_sunday = wk_monday + timedelta(days=6)
         wk_acts = [a for a in activities if iso_date(wk_monday) <= (a["startTime"] or "")[:10] <= iso_date(wk_sunday)]
-        z2_runs = [a for a in wk_acts if a["type"] == "lauf" and a.get("paceSecPerKm") and a.get("avgHr")
-                   and plan["profile"]["zone2HrLow"] - 5 <= a["avgHr"] <= plan["profile"]["zone2HrHigh"] + 5]
+        z2_runs = [a for a in wk_acts if steady_run(a, profile["zone2HrLow"] - 5, profile["zone2HrHigh"] + 5)]
         pace = round(sum(a["paceSecPerKm"] for a in z2_runs) / len(z2_runs)) if z2_runs else None
         wk_steps = [
             steps_history[d]["steps"]
             for i in range(7)
             for d in [iso_date(wk_monday + timedelta(days=i))]
-            if d in steps_history and steps_history[d].get("steps") is not None
+            if d < iso_date(today) and (steps_history.get(d) or {}).get("steps") is not None       # der angebrochene Tag drueckt sonst den Schnitt
         ]
-        wk_days_detail = build_week_days(plan, wk_monday, activities, today, steps_history)
+        # Quote: aus dem Plan der Woche, solange er da ist; danach bleibt der letzte Wert stehen. Wochen ganz ohne Plan haben keine.
+        meta = (generated.get(iso_date(wk_monday)) or {}).get("meta")
+        if meta:
+            done, missed = count_pflicht(build_week_days(plan, wk_monday, activities, today, steps_history, moves, known), iso_date(wk_monday),
+                                         overrides, iso_date(today), known)
+            quote = {"pflichtDone": len(done), "pflichtTotal": len(done) + len(missed)}
+        else:
+            old = prev_perf.get(iso_date(wk_monday)) or {}
+            quote = {k: old.get(k) for k in ("pflichtDone", "pflichtTotal")}
+        targets_wk = (meta or {}).get("targets") or {}
         perf_weeks.append({
             "monday": iso_date(wk_monday),
+            **({"current": True} if w == 0 else {}),
+            "sickDays": sum(is_sick(sick, iso_date(wk_monday + timedelta(days=i))) for i in range(7) if iso_date(wk_monday + timedelta(days=i)) <= iso_date(today)),
             "label": fmt_short(iso_date(wk_monday)),
             "vo2max": value_on_or_before(vo2max_history, iso_date(wk_sunday)),
             "zone2PaceSecPerKm": pace,
             "runVolumeKm": round(sum(a["distanceKm"] for a in wk_acts if a["type"] == "lauf"), 1),
+            "longestRunKm": round(max((a["distanceKm"] or 0 for a in wk_acts if a["type"] == "lauf"), default=0), 1),
             "bikeVolumeKm": round(sum(a["distanceKm"] for a in wk_acts if a["type"] == "rad"), 1),
             "weightKg": weight_avg_in_week(weights, iso_date(wk_monday), iso_date(wk_sunday)),
             "avgSteps": round(sum(wk_steps) / len(wk_steps)) if wk_steps else None,
-            "completionPct": pflicht_completion_pct(wk_days_detail, today),
+            "completionPct": round(quote["pflichtDone"] / quote["pflichtTotal"] * 100) if quote["pflichtTotal"] else None, **quote,
             "timeMin": round(sum(a["durationMin"] for a in wk_acts)),
             "sessions": len(wk_acts),
             "elevationGainM": round(sum(a.get("elevationGainM") or 0 for a in wk_acts)),
-            "plannedRunKm": ((((plan.get("weekOverrides") or {}).get(iso_date(wk_monday)) or {}).get("meta") or {}).get("targets") or {}).get("runVolumeKm"),
-            "plannedBikeKm": ((((plan.get("weekOverrides") or {}).get(iso_date(wk_monday)) or {}).get("meta") or {}).get("targets") or {}).get("bikeVolumeKm"),
+            "plannedRunKm": targets_wk.get("runVolumeKm"),
+            "plannedBikeKm": targets_wk.get("bikeVolumeKm"),
         })
     # Luecken bei vo2max/weightKg mit letztem bekannten Wert auffuellen
     last_v, last_w = None, None
@@ -703,16 +850,16 @@ def main():
             last_w = pw["weightKg"]
 
     run_pace_points = [
-        {"date": (a["startTime"] or "")[:10], "paceSecPerKm": round(a["paceSecPerKm"])}
+        {"date": (a["startTime"] or "")[:10], "paceSecPerKm": round(a["paceSecPerKm"]), "distanceKm": a["distanceKm"],
+         **({"avgHr": round(a["avgHr"])} if a.get("avgHr") else {})}
         for a in sorted(activities, key=lambda a: a["startTime"] or "")
-        if a["type"] == "lauf" and a.get("paceSecPerKm")
-        and (not a.get("avgHr") or a["avgHr"] <= plan["profile"]["zone2HrHigh"] + 8)
+        if steady_run(a, 0, profile["zone2HrHigh"] + 8)
         and (a["startTime"] or "")[:10] >= iso_date(window_start)
     ]
     bike_speed_points = [
         {"date": (a["startTime"] or "")[:10], "avgSpeedKmh": a["avgSpeedKmh"]}
         for a in sorted(activities, key=lambda a: a["startTime"] or "")
-        if a["type"] == "rad" and a.get("avgSpeedKmh") and (a["startTime"] or "")[:10] >= iso_date(window_start)
+        if a["type"] == "rad" and a.get("avgSpeedKmh") and (a.get("durationMin") or 0) >= 10 and (a["startTime"] or "")[:10] >= iso_date(window_start)
     ]
 
     performance = {
@@ -723,7 +870,7 @@ def main():
     inputs_norm = planner.normalize_inputs(plan_inputs)
     agenda = planner.build_agenda(plan_inputs, today_d, days_ahead=60)
     hint = planner.progression_hint(
-        [pw["completionPct"] for pw in perf_weeks[:-1] if pw["monday"] >= iso_date(datetime.combine(planner.PROGRAM_START_MONDAY, datetime.min.time()))],
+        [None if pw["sickDays"] else pw["completionPct"] for pw in perf_weeks[-4:-1] if pw["monday"] >= iso_date(datetime.combine(planner.PROGRAM_START_MONDAY, datetime.min.time()))],
         bool(today_obj["overloadWarning"]),
     )
     # Waehrend / kurz nach einer Krankheit keine Vorschlaege zum Fortschritt (der Planer pausiert den Fortschritt selbst)
@@ -737,12 +884,15 @@ def main():
         "settings": {k: inputs_norm["settings"][k] for k in ("travelMin", "raceDate", "raceName", "raceDistanceKm", "runScalePct", "longRunMaxKm", "ftpW", "ref5kSec", "includeLongRide", "includeLegStabi", "includeLegSupersets", "planMode", "gymOnLateShift", "coreSessions", "bRace", "hardFrom", "returnRamp", "miniSessions")},
         "counts": {"shifts": len(inputs_norm["shifts"]), "events": len(inputs_norm["events"])},
         "externalEvents": ics_added,
-        "shoes": compute_shoes(plan_inputs.get("shoes"), activities, (previous.get("planState") or {}).get("shoes"), iso_date(window_start)),
+        "shoes": compute_shoes(plan_inputs.get("shoes"), activities, (previous.get("planState") or {}).get("shoes"), iso_date(fetch_start)),
         "metrics": {**metrics, "targets": planner.training_targets(inputs_norm)},
     }
 
     output = {
-        "syncedAt": datetime.now(timezone.utc).isoformat(timespec="minutes"),
+        "syncedAt": now_iso,
+        "inputsRev": inputs_rev,             # Kennung der Eingaben, mit denen gerechnet wurde: daran erkennt die Seite, ob ihre Aenderung schon drin ist
+        "garminError": garmin_error,         # kurzer Text oder None
+        "garminAt": garmin_at,
         "profile": {**plan["profile"], "vo2max": today_obj["body"]["vo2max"]},
         "today": today_obj,
         "week": week,
@@ -763,24 +913,19 @@ def main():
         save_json(ENCRYPTED_OUTPUT_PATH, encrypted)
         print(f"  Verschluesselte Fassung -> {ENCRYPTED_OUTPUT_PATH}")
 
+        # Beim Garmin-Ausfall ist "garmin" der gemerkte Stand selbst: dann kommen nur neue Gewichte dazu
+        keep_from = iso_date(fetch_start - timedelta(weeks=8))
+        write_encrypted_if_changed(cache_path, {**garmin, "weights": [w for w in device_weights if w["date"] >= keep_from]}, dek, compress=True)
+
         plan_weeks = {m: planner.compact_week(w) for m, w in generated.items()}
         # Vergangene Wochen (zum Zurueckblaettern): erledigt/ausgefallen/zusaetzlich aus den Garmin-Aktivitaeten
         for m in plan_weeks:
             if m >= iso_date(this_monday):
                 continue
-            try:
-                past_days = build_week_days(plan, datetime.strptime(m, "%Y-%m-%d"), activities, today, steps_history)
-                for d in past_days:
-                    cu_list = []
-                    for u in d["units"]:
-                        cu = {k: u[k] for k in ("name", "type", "tag", "status", "detail", "plannedDurationMin") if k in u}
-                        for k in ("keySession", "planLabel", "why"):
-                            if u.get(k):
-                                cu[k] = u[k]
-                        cu_list.append(cu)
-                    plan_weeks[m]["days"][d["weekday"]] = {**plan_weeks[m]["days"].get(d["weekday"], {"focus": d["focus"]}), "units": cu_list}
-            except Exception as e:  # noqa: BLE001 - Rueckblick ist ein Extra
-                print(f"  [warn] Vergangene Woche {m} ohne Status: {type(e).__name__}: {e}")
+            for d in build_week_days(plan, datetime.strptime(m, "%Y-%m-%d"), activities, today, steps_history, moves, known):
+                day = plan_weeks[m]["days"].setdefault(d["weekday"], {**{k: d[k] for k in ("depart", "travelMin") if d.get(k)}, "focus": d["focus"], "units": []})
+                planned = day["units"]
+                day["units"] = [{**cu, "status": u["status"], "detail": u["detail"]} for cu, u in zip(planned, d["units"])] + d["units"][len(planned):]
         plan_out = {
             "weeks": plan_weeks,
             "agenda": planner.build_agenda_all(plan_inputs),

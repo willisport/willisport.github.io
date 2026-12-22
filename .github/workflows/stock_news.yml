@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main        # neuester Sende-Status, sonst kaeme eine Nachricht doppelt
 
       - uses: actions/setup-python@v5
         with:
@@ -36,21 +38,11 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           STOCK_WATCHLIST: ${{ vars.STOCK_WATCHLIST }}
           PYTHONIOENCODING: utf-8
+          MODE: ${{ inputs.mode || 'auto' }}
         run: |
           pip install requests tzdata --quiet
-          python stock_news.py "${{ inputs.mode || 'auto' }}"
+          python stock_news.py "$MODE"
 
       - name: Status committen (damit nichts doppelt gesendet wird)
         if: ${{ !cancelled() }}
-        run: |
-          git config user.name "basis-sync-bot"
-          git config user.email "actions@users.noreply.github.com"
-          if [ -f data/stocks-state.json ]; then git add data/stocks-state.json; fi
-          git diff --staged --quiet && exit 0
-          git commit -m "Aktien-News Status"
-          for i in 1 2 3 4 5; do
-            git push && exit 0
-            git fetch origin main
-            git rebase -X ours origin/main
-          done
-          git push
+        run: bash sync/commit_data.sh "Aktien-News Status" data/stocks-state.json

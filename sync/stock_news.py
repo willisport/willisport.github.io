@@ -271,7 +271,7 @@ def collect(watchlist):
         try:
             news = fetch_news(w["query"])
         except Exception as e:
-            print(f"News {w['name']} nicht abrufbar: {type(e).__name__}: {e}")
+            print(f"News {w['name']} nicht abrufbar: {type(e).__name__}")
             news = []
         entries.append({"name": w["name"], "news": news, "move": fetch_move(w.get("ticker"))})
     return entries
@@ -304,7 +304,7 @@ def run(mode="auto", now=None, send_fn=None, watchlist=None):
             state[key] = now.date().isoformat()
             sent.append(key)
         except Exception as e:
-            print(f"Aktien: {key} fehlgeschlagen ({type(e).__name__}: {e})")
+            print(f"Aktien: {key} fehlgeschlagen ({type(e).__name__})")
     if want_alerts:
         alerts, silent = find_alerts(entries, now, state)
         state["alerts"] = (state.get("alerts") or []) + silent
@@ -314,7 +314,7 @@ def run(mode="auto", now=None, send_fn=None, watchlist=None):
                 state["alerts"] = (state.get("alerts") or []) + [aid]
                 sent.append("alert:" + aid)
             except Exception as e:
-                print(f"Aktien: Alarm fehlgeschlagen ({type(e).__name__}: {e})")
+                print(f"Aktien: Alarm fehlgeschlagen ({type(e).__name__})")
     if (sent or want_alerts) and not dry:
         save_state(state)
     return sent

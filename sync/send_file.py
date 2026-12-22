@@ -22,7 +22,7 @@ def main():
         files={"document": (payload["name"], data, "application/pdf")},
         timeout=120,
     )
-    print("Telegram:", r.status_code, r.text[:200])
+    print("Telegram:", r.status_code)
     r.raise_for_status()
 
 

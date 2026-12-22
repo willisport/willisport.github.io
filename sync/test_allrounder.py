@@ -310,8 +310,8 @@ class SpecialWeeks(unittest.TestCase):
         week_before = weeks["2027-09-13"]
         self.assertNotIn("Schweres Beintraining", [u["name"] for _, u in all_units(week_before)])
         self.assertEqual(week_before["meta"]["phase"], "taper")
-        long_before = float(next(u for _, u in all_units(week_before) if u["name"] == "Langer Lauf")["detail"].split(" km")[0])
-        long_peak = float(next(u for _, u in all_units(weeks["2027-08-30"]) if u["name"] == "Langer Lauf")["detail"].split(" km")[0])
+        long_before = float(next(u for _, u in all_units(week_before) if u["name"] == "Langer Lauf")["detail"].split(" km")[0].replace(",", "."))
+        long_peak = float(next(u for _, u in all_units(weeks["2027-08-30"]) if u["name"] == "Langer Lauf")["detail"].split(" km")[0].replace(",", "."))
         self.assertLess(long_before, long_peak)
 
     def test_sickness_blocks_everything_then_returns_gently(self):
@@ -979,6 +979,238 @@ class HybridMode(unittest.TestCase):
         self.assertTrue(km(w) and km(base) and max(km(w)) < max(km(base)))
 
 
+def km_in_text(unit):
+    """Kilometer, wie sie im Text einer Lauf-Einheit stehen (ohne Seil-Vorsatz, nicht km/h)."""
+    m = re.search(r"(\d+(?:[.,]\d+)?) km\b(?!/h)", re.sub(r"^Vorher Seil [^·]+· ", "", unit["detail"]))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+class PlannedKm(unittest.TestCase):
+    """Kilometer stehen als eigenes Feld an der Einheit; das Wochenziel ist genau ihre Summe (auch mit Seil-Vorsatz im Text)."""
+    MON = date(2027, 1, 4)
+    RAW = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "ropeFrom": "2026-12-14", "plyoFrom": "2027-01-04"}}
+
+    def weeks(self, raw=None, start=None, weeks=6):
+        return plan(raw or self.RAW, start=start or self.MON, weeks=weeks)
+
+    def test_week_target_is_the_sum_of_all_runs(self):
+        for mk, w in self.weeks().items():
+            runs = [u for _, u in all_units(w) if u["type"] == "lauf"]
+            self.assertGreaterEqual(len(runs), 3, mk)
+            for u in runs:
+                if u["name"] != "VO2max-Intervalle":
+                    self.assertEqual(u["plannedKm"], km_in_text(u), u["detail"])
+            self.assertAlmostEqual(w["meta"]["targets"]["runVolumeKm"], sum(u["plannedKm"] for u in runs), places=1, msg=mk)
+            self.assertGreater(w["meta"]["targets"]["runVolumeKm"], max(u["plannedKm"] for u in runs), mk)
+
+    def test_only_real_cycling_counts_as_bike_km(self):
+        weeks = self.weeks()
+        self.assertTrue(any("Ergo-Blöcke (Rudern/SkiErg)" in [u["name"] for _, u in all_units(w)] for w in weeks.values()))
+        for mk, w in weeks.items():
+            rides = [u for _, u in all_units(w) if u["name"].startswith("Rad Zone")]
+            for _, u in all_units(w):
+                self.assertEqual("plannedKm" in u, u["type"] == "lauf" or u["name"].startswith("Rad Zone"), u["name"])
+            for u in rides:
+                self.assertAlmostEqual(u["plannedKm"], u["plannedDurationMin"] / 60 * 27.5, places=0)
+            self.assertAlmostEqual(w["meta"]["targets"]["bikeVolumeKm"], sum(u["plannedKm"] for u in rides), places=1, msg=mk)
+
+    def test_interval_km_follow_the_form_of_the_session(self):
+        import planner_allrounder
+        # 12 min mit 10 km/h, 5x3 min mit 13,5 km/h, 4x3 min mit 7 km/h, 6 min mit 9 km/h
+        self.assertAlmostEqual(planner_allrounder.treadmill_interval_km(5, 3, 45, 13.5, 9), 7.675)
+        monday = date(2027, 3, 1)
+
+        def vo2(**over):
+            st = dict(self.RAW["settings"], hardPlan={pl.iso(monday): ["long", "vo2"]})
+            raw = {"settings": st, "runOverrides": {pl.iso(monday): {"runDays": 4, "z2Km": 7, "longKm": 20, "reps": 6, **over}}}
+            return next(u for _, u in all_units(plan(raw, start=monday)[pl.iso(monday)]) if u["name"] == "VO2max-Intervalle")
+        treadmill, outside, hills = vo2(), vo2(outdoor=True), vo2(hill=True)
+        self.assertIn("Laufband", treadmill["detail"])
+        self.assertNotIn("Laufband", outside["detail"])
+        for u in (treadmill, outside, hills):
+            self.assertTrue(6 < u["plannedKm"] < 14, (u["plannedKm"], u["detail"]))
+        self.assertEqual(hills["plannedKm"], 8.4)              # 3 km hin, 6x ca. 400 m hoch und runter, 3 km zurueck
+
+    def test_race_and_shakeout_count(self):
+        raw = {"settings": {"bRace": {"date": "2026-11-28", "name": "B", "km": 30, "durationMin": 300}}}
+        w = plan(raw, start=date(2026, 11, 23))["2026-11-23"]
+        runs = [(u["name"], u["plannedKm"]) for _, u in all_units(w) if u["type"] == "lauf"]
+        self.assertIn(("Wettkampf: B", 30), runs)
+        self.assertIn(("Lockeres Auslaufen", 3.3), runs)
+        self.assertAlmostEqual(w["meta"]["targets"]["runVolumeKm"], sum(km for _, km in runs), places=1)
+        self.assertNotIn("plannedKm", next(u for _, u in all_units(w) if u["name"] == "Regeneration nach dem Lauf"))      # Spaziergang oder Rad: kein Rad-Ziel
+
+
+class TreadmillMinutes(unittest.TestCase):
+    """Laufband-Laeufe: Die Minuten passen zum angegebenen Tempo (z2Kmh)."""
+    MON = date(2027, 1, 4)
+
+    def settings(self, **extra):
+        return dict(PlannedKm.RAW["settings"], **extra)
+
+    def runs(self, weeks):
+        return [u for w in weeks.values() for _, u in all_units(w) if u["name"] in ("Zone-2-Lauf", "Langer Lauf")]
+
+    def test_minutes_match_the_speed_in_the_text(self):
+        for kmh in (9.0, 8.0):
+            runs = self.runs(plan({"settings": self.settings(z2Kmh=kmh)}, start=self.MON, weeks=6))
+            self.assertGreater(len(runs), 12)
+            for u in runs:
+                km = km_in_text(u)
+                if u["name"] == "Zone-2-Lauf":
+                    self.assertIn(f"{kmh:.1f}".replace(".", ",") + " km/h", u["detail"])
+                line = next(e for e in u["exercises"] if e["name"].startswith("Laufen:"))
+                self.assertEqual(line["reps"], f"ca. {round(km * 60 / kmh)} min", u["detail"])
+                self.assertGreaterEqual(u["plannedDurationMin"], round(km * 60 / kmh))
+
+    def test_outside_and_without_treadmill_the_minutes_stay(self):
+        mon = pl.iso(self.MON)
+        for raw in ({"settings": self.settings(indoor=False)}, {"settings": self.settings(), "runOverrides": {mon: {"outdoor": True}}}):
+            for u in self.runs(plan(raw, start=self.MON)):
+                line = next(e for e in u["exercises"] if e["name"].startswith("Laufen:"))
+                self.assertEqual(line["reps"], f"ca. {pl.run_minutes(km_in_text(u))} min")
+
+    def test_longer_runs_never_push_a_unit_out_or_to_another_day(self):
+        rnd = random.Random(3)
+        moved = 0
+        for _ in range(8):
+            shifts = {}
+            for k in range(6):
+                for i in range(7):
+                    if rnd.random() < 0.6:
+                        a, h = rnd.choice([(7, 6), (8, 8), (10, 6), (11, 7), (12, 6), (13, 8), (16, 6)])
+                        shifts[pl.iso(self.MON + timedelta(days=7 * k + i))] = [{"start": f"{a:02d}:00", "end": f"{a + h:02d}:00"}]
+            over = {pl.iso(self.MON + timedelta(days=7 * k)): {"runDays": 5, "z2Km": 9, "longKm": 26, "b2bKm": 14} for k in range(6)}
+            a, b = (plan({"settings": self.settings(z2Kmh=8.0, indoor=ind), "shifts": shifts, "runOverrides": over}, start=self.MON, weeks=6) for ind in (False, True))
+            for mk in a:
+                for wd in WD:
+                    ua, ub = ({u["name"]: hm_in(u["detail"]) for u in w[mk]["days"][wd]["units"]} for w in (a, b))
+                    self.assertEqual(ua.keys(), ub.keys(), (mk, wd))
+                    for n, s in ua.items():
+                        self.assertEqual(s is None, ub[n] is None, (mk, wd, n))
+                        if s is not None:
+                            self.assertLessEqual(abs(ub[n] - s), 60, (mk, wd, n))
+                            moved += ub[n] != s
+        self.assertGreater(moved, 0)
+
+
+class CompactWeek(unittest.TestCase):
+    """plan.enc.json: Uebungen nur, wenn die Liste von der Bibliothek abweicht oder die Seite sie dort nicht findet."""
+
+    def pairs(self, raw, monday):
+        w = plan(raw, start=monday)[pl.iso(monday)]
+        c = pl.compact_week(w)
+        return [(u, cu) for wd in WD for u, cu in zip(w["days"][wd]["units"], c["days"][wd]["units"])]
+
+    def test_only_deviating_lists_are_shipped(self):
+        raw = dict(PlannedKm.RAW, library={"heavyLegsHybrid": {"exercises": [{"name": "Kniebeuge", "sets": 3, "reps": "5", "rest": "3 min", "weightKg": 90}]}})
+        lib = pl.normalize_inputs(raw)["library"]
+        seen = set()
+        for monday in (date(2026, 11, 30), date(2027, 1, 4), date(2027, 1, 18), date(2027, 3, 8)):
+            for u, cu in self.pairs(raw, monday):
+                self.assertEqual(cu.get("plannedKm"), u.get("plannedKm"))
+                if not u.get("exercises"):
+                    continue
+                key = pl.UNIT_LIB_KEY.get(u["name"])
+                same = key is not None and u["exercises"] == lib[key]["exercises"]
+                self.assertEqual("exercises" in cu, not same, (monday, u["name"]))
+                if not same:
+                    self.assertEqual(cu["exercises"], u["exercises"])
+                seen.add((u["name"], same))
+        self.assertIn(("Schweres Beintraining", True), seen)              # eigene Gewichte stehen schon in der Bibliothek
+        self.assertIn(("Stairmaster (15 min)", False), seen)              # gibt es in der Bibliothek nicht
+        self.assertTrue(any(n in ("Schweres Beintraining", "Bein-Ausdauer-Tag", "Schulter/Arme", "Oberkörper-EMOM") and not same for n, same in seen), seen)      # Seil davor
+
+    def test_library_mapping_matches_the_website(self):
+        js = (Path(__file__).parent.parent / "js" / "units.js")
+        if not js.exists():
+            self.skipTest("js/units.js fehlt")
+        block = re.search(r"const UNIT_LIB_KEY = \{(.*?)\};", js.read_text(encoding="utf-8"), re.S)
+        if not block:
+            self.skipTest("UNIT_LIB_KEY nicht mehr in js/units.js")
+        site = dict(re.findall(r'"([^"]+)": "([^"]+)"', block.group(1)))
+        for name, key in pl.UNIT_LIB_KEY.items():
+            self.assertEqual(site.get(name), key, name)
+
+
+class LighterWeeks(unittest.TestCase):
+    """Steht im Text "1 Satz weniger", zeigt auch die Uebungsliste einen Satz weniger - und setsNote sagt es kurz."""
+    MON = date(2027, 1, 25)
+    STRENGTH = {"Schweres Beintraining": "heavyLegsHybrid", "Bein-Ausdauer-Tag": "legEndurance", "Schulter/Arme": "armsHybrid"}
+
+    def week(self, deload, **raw):
+        r = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True}, **raw,
+             "runOverrides": {pl.iso(self.MON): {"runDays": 4, "z2Km": 5, "longKm": 10, "reps": 0, "thrMin": 0, "deload": deload, "ergoLight": deload}}}
+        return plan(r, start=self.MON)[pl.iso(self.MON)]
+
+    def strength(self, w):
+        return {u["name"]: u for _, u in all_units(w) if u["name"] in self.STRENGTH}
+
+    def test_list_text_and_note_agree_in_a_light_week(self):
+        w = self.week(True)
+        units = self.strength(w)
+        self.assertEqual(set(units), set(self.STRENGTH))
+        for name, u in units.items():
+            full = pl.DEFAULT_LIBRARY[self.STRENGTH[name]]["exercises"]
+            self.assertEqual([e["sets"] for e in u["exercises"]], [max(1, e["sets"] - 1) for e in full], name)
+            self.assertIn("1 Satz weniger", u["detail"])
+            self.assertIn("schon abgezogen", u["detail"])
+            self.assertTrue(u["setsNote"].startswith("Leichte Woche: 1 Satz weniger"), u["setsNote"])
+        self.assertIn("Beinstrecker 3×30", units["Bein-Ausdauer-Tag"]["detail"])           # auch die Zahlen im Text sind verringert
+        self.assertIn("3 Runden", units["Bein-Ausdauer-Tag"]["detail"])
+        self.assertIn("1 Satz je Armübung, 2 Sätze je Schulterübung", units["Schulter/Arme"]["detail"])
+        compact = {u["name"]: u for d in pl.compact_week(w)["days"].values() for u in d["units"]}
+        for name, u in units.items():
+            self.assertEqual(compact[name]["exercises"], u["exercises"])
+            self.assertEqual(compact[name]["setsNote"], u["setsNote"])
+
+    def test_normal_week_keeps_the_full_list(self):
+        for name, u in self.strength(self.week(False)).items():
+            self.assertEqual(u["exercises"], pl.DEFAULT_LIBRARY[self.STRENGTH[name]]["exercises"])
+            self.assertNotIn("setsNote", u)
+            self.assertNotIn("weniger", u["detail"])
+
+    def test_never_below_one_set_and_no_wrong_promise(self):
+        one = [{"name": "Kniebeuge", "sets": 1, "reps": "5", "rest": "3 min"}]
+        u = self.strength(self.week(True, library={"heavyLegsHybrid": {"exercises": one}}))["Schweres Beintraining"]
+        self.assertEqual(u["exercises"], one)
+        self.assertNotIn("Satz weniger", u["detail"])
+        self.assertNotIn("setsNote", u)
+
+    def test_return_after_illness_is_lighter_too(self):
+        raw = {"sick": {"from": "2026-11-16", "to": "2026-11-22"}}                       # Push/Pull-Modus: Kraft schon an den ersten Tagen
+        units = [u for _, u in all_units(plan(raw, start=date(2026, 11, 23))["2026-11-23"]) if u["name"] in ("Push", "Pull")]
+        self.assertTrue(units)
+        for u in units:
+            self.assertTrue(u["setsNote"].startswith("Leichter Einstieg: 1 Satz weniger"), u["setsNote"])
+            self.assertEqual({e["sets"] for e in u["exercises"]} - {1, 2}, set())
+
+    def test_heavy_legs_feedback_lightens_strength_ergo_and_jumps(self):
+        mon = date(2027, 1, 18)
+        raw = {"settings": {"hybridFrom": "2026-11-30", "restAuto": True, "indoor": True, "plyoFrom": "2026-11-30"},
+               "runOverrides": {pl.iso(mon): {"runDays": 4, "z2Km": 8, "longKm": 16, "reps": 0, "thrMin": 15, "deload": False}}}
+        normal, light = (plan({**raw, **x}, start=mon)[pl.iso(mon)] for x in ({}, {"deload": {pl.iso(mon): {"active": True}}}))
+        self.assertLess(light["meta"]["targets"]["runVolumeKm"], normal["meta"]["targets"]["runVolumeKm"] * 0.95)
+        self.assertEqual(sorted(n for _, u in all_units(normal) for n in [u["name"]]), sorted(n for _, u in all_units(light) for n in [u["name"]]))
+        for name, u in self.strength(light).items():
+            self.assertIn("schon abgezogen", u["detail"], name)
+        ergo = next(u for _, u in all_units(light) if u["name"].startswith("Ergo"))
+        self.assertIn("5 Blöcke", ergo["detail"])
+        self.assertIn("Block 3–5 Puls", ergo["detail"])
+        self.assertEqual(sum(e["name"].startswith("Block") for e in ergo["exercises"]), 5)
+        self.assertEqual(ergo["setsNote"], "Leichte Woche: 1 Block weniger")
+        for _, u in all_units(light):
+            if u["name"] == "Plyometrie":
+                self.assertFalse(any(e["name"].startswith("Boxjumps") for e in u["exercises"]))
+
+    def test_light_ergo_ships_its_own_list(self):
+        w = self.week(True)
+        u = next(u for d in pl.compact_week(w)["days"].values() for u in d["units"] if u["name"] == "Ergo-Blöcke (leicht)")
+        self.assertEqual([e["sets"] for e in u["exercises"] if not e["name"].startswith("Seil")], [1, 4, 1])
+        self.assertFalse(any("150–162" in e["name"] for e in u["exercises"]))
+        self.assertIn("4 Blöcke", u["setsNote"])
+
+
 class MultipleSimulations(unittest.TestCase):
     def test_each_sim_week_gets_its_own_lap_count(self):
         raw = {"settings": {"bRace": {"date": "2027-06-25", "name": "Backyard", "km": 80, "lapKm": 6.7},
@@ -1139,3 +1371,155 @@ class WeekLabels(unittest.TestCase):
         self.assertEqual(lab["2027-01-18"], "Wettkampfwoche · Test Backyard Ultra")
         for w in lab.values():
             self.assertNotIn("3 von 3 · Aufbau", w if w.startswith("Pause") else "")
+
+
+class StudioTimes(unittest.TestCase):
+    """Alles, was "im Studio direkt vor/nach der Schicht" heisst, ist auch zu schaffen: Abfahrt + Fahrzeit, Schichtende, Heimweg."""
+    MON = date(2027, 1, 4)
+    HARD = (["long", "legs", "endu", "ergo"], ["long", "legs", "endu", "vo2"], ["long", "legs", "endu"])
+
+    @classmethod
+    def setUpClass(cls):
+        cls.weeks = []
+        for seed in range(3):
+            rnd = random.Random(seed)
+            mondays = [cls.MON + timedelta(days=7 * k) for k in range(38)]                    # bis Ende September
+            shifts = {}
+            for m in mondays:
+                for i in range(7):
+                    if rnd.random() < 0.6:
+                        a, h = rnd.choice([(7, 6), (8, 6), (9, 6), (10, 6), (13, 8), (14, 8), (15, 6), (15.5, 6), (16, 6)])
+                        shifts[pl.iso(m + timedelta(days=i))] = [{"start": pl.min_to_hm(a * 60), "end": pl.min_to_hm((a + h) * 60)}]
+            st = dict(PlannedKm.RAW["settings"], equipWorkDays=True, gymOnLateShift=True, raceDate="2027-12-05",
+                      hardPlan={pl.iso(m): cls.HARD[k % 3] for k, m in enumerate(mondays)})
+            over = {pl.iso(m): {"runDays": 4, "z2Km": 6, "longKm": 14, "reps": 5 if k % 3 == 1 else 0, "thrMin": 15 if k % 3 == 0 else 0,
+                                "deload": k % 6 == 5, "ergoLight": k % 6 == 5} for k, m in enumerate(mondays)}
+            raw = {"settings": st, "shifts": shifts, "runOverrides": over}
+            cls.settings, cls.over = st, over                                 # fuer alle drei Dienstplaene gleich
+            cls.weeks += [(shifts, m, w) for m, w in plan(raw, start=cls.MON, weeks=38).items()]
+
+    def days(self):
+        for shifts, m, w in self.weeks:
+            for i, wd in enumerate(WD):
+                sh = shifts.get(pl.iso(date.fromisoformat(m) + timedelta(days=i)))
+                if sh:
+                    yield (m, wd), pl.hm_to_min(sh[0]["start"]), pl.hm_to_min(sh[0]["end"]), w["days"][wd]
+
+    def focus_time(self, day, word):
+        return pl.hm_to_min(re.search(word + r" (\d{2}:\d{2})", day["focus"]).group(1))
+
+    def test_before_the_shift_he_has_arrived(self):
+        seen = set()
+        for key, start, _end, day in self.days():
+            for u in day["units"]:
+                if "im Studio direkt vor der Schicht" in u["detail"]:
+                    seen.add(u["name"])
+                    self.assertGreaterEqual(hm_in(u["detail"]), self.focus_time(day, "Abfahrt") + 75, (key, u["name"]))
+                    self.assertLessEqual(hm_in(u["detail"]) + u["plannedDurationMin"], start, (key, u["name"]))
+                    self.assertIn("(Studio vor der Schicht)", day["focus"])
+        self.assertLessEqual({"Schweres Beintraining", "Bein-Ausdauer-Tag", "Schulter/Arme", "Ergo-Blöcke (Rudern/SkiErg)", "Ergo-Blöcke (leicht)", "Plyometrie", "Core"}, seen)
+
+    def test_after_the_shift_he_is_still_there(self):
+        seen = set()
+        for key, _start, end, day in self.days():
+            for u in day["units"]:
+                if "im Studio direkt nach der Schicht" in u["detail"]:
+                    seen.add(u["name"])
+                    self.assertGreaterEqual(hm_in(u["detail"]), end, (key, u["name"]))
+                    self.assertLessEqual(hm_in(u["detail"]) + u["plannedDurationMin"] + 75, self.focus_time(day, r"zurück ca\.") + 4, (key, u["name"]))
+        self.assertLessEqual({"Schweres Beintraining", "Oberkörper-EMOM", "Plyometrie", "Stairmaster (15 min)", "Rückwärtsgehen am Berg"}, seen)
+
+    def test_nothing_at_home_while_he_is_away(self):
+        for key, _start, _end, day in self.days():
+            away = (self.focus_time(day, "Abfahrt"), self.focus_time(day, r"zurück ca\."))
+            for u in day["units"]:
+                s = hm_in(u["detail"])
+                if s is None or "der Schicht" in u["detail"]:
+                    continue
+                self.assertTrue(s + u["plannedDurationMin"] <= away[0] + 15 or s >= away[1] - 5, (key, u["name"], pl.min_to_hm(s), away))
+
+    def test_small_studio_unit_after_the_shift_respects_an_evening_event(self):
+        """Nach der Fruehschicht noch Spruenge oder EMOM im Studio: nicht, wenn er da schon zum Termin losmuss."""
+        hits = 0
+        for shifts, m, w in self.weeks[:12]:
+            for i, wd in enumerate(WD):
+                ds = pl.iso(date.fromisoformat(m) + timedelta(days=i))
+                small = [u for u in w["days"][wd]["units"] if u["name"] in ("Plyometrie", "Oberkörper-EMOM") and "direkt nach der Schicht" in u["detail"]]
+                if not small:
+                    continue
+                begin = hm_in(small[0]["detail"]) // 5 * 5 + 5                                     # Abfahrt zum Termin mitten in der Einheit
+                raw = {"settings": dict(StudioTimes.settings), "shifts": shifts, "runOverrides": StudioTimes.over,
+                       "events": [{"date": ds, "title": "Arzt", "kind": "termin", "start": pl.min_to_hm(begin + 45), "end": pl.min_to_hm(begin + 75), "travelMin": 30}]}
+                day = plan(raw, start=date.fromisoformat(m), weeks=1)[m]["days"][wd]
+                for u in day["units"]:
+                    if u["name"] in ("Plyometrie", "Oberkörper-EMOM") and hm_in(u["detail"]) is not None:
+                        hits += 1
+                        s = hm_in(u["detail"])
+                        self.assertTrue(s + u["plannedDurationMin"] <= begin or s >= begin + 105, (ds, u["name"], pl.min_to_hm(s), pl.min_to_hm(begin)))
+        self.assertGreater(hits, 3)
+
+    def test_box_jumps_only_where_a_box_is(self):
+        for key, _start, _end, day in self.days():
+            for u in day["units"]:
+                if u["name"] == "Plyometrie":
+                    self.assertEqual(any(e["name"].startswith("Boxjumps") for e in u["exercises"]), "im Studio" in u["detail"] and "Boxjumps" in u["detail"], key)
+                    if "Boxjumps" not in u["detail"]:
+                        self.assertNotIn("Box runter", u["detail"])
+
+    def test_depart_field_matches_the_text(self):
+        for key, _start, _end, day in self.days():
+            self.assertEqual(day["depart"], pl.min_to_hm(self.focus_time(day, "Abfahrt")), key)
+            self.assertEqual(day["travelMin"], 75)
+            self.assertEqual(pl.hm_to_min(day["depart"]) % 5, 0, key)
+
+
+class WhyTexts(unittest.TestCase):
+    """Die Warum-Texte sagen nur, was in dieser Woche wirklich so ist."""
+
+    @classmethod
+    def setUpClass(cls):
+        StudioTimes.setUpClass()
+        cls.weeks = [(m, w) for _, m, w in StudioTimes.weeks]
+
+    def test_distance_to_the_heavy_legs_is_real(self):
+        checked = 0
+        for m, w in self.weeks:
+            legs, endu = day_of(w, "Schweres Beintraining"), day_of(w, "Bein-Ausdauer-Tag")
+            if not legs or not endu:
+                continue
+            why = next(u for _, u in all_units(w) if u["name"] == "Bein-Ausdauer-Tag")["why"]
+            g = re.search(r"(\d) Tage (vor|nach) den schweren Beinen \((\w+)\)", why)
+            gap = WD.index(endu[0]) - WD.index(legs[0])
+            if g and g.group(3) == legs[0] and int(g.group(1)) == abs(gap):
+                checked += 1
+                self.assertEqual(g.group(2), "nach" if gap > 0 else "vor", m)
+            else:
+                self.assertTrue(g and int(g.group(1)) < abs(gap), (m, why))            # naeher lagen die schweren Beine der Vorwoche
+            nxt = WD.index(endu[0]) + 1
+            self.assertEqual("Morgen der lange Lauf" in why, nxt < 7 and "Langer Lauf" in names(w, WD[nxt]), m)
+        self.assertGreater(checked, 20)
+
+    def test_minutes_and_counts(self):
+        for m, w in self.weeks:
+            for name in ("Oberkörper-EMOM", "Plyometrie"):
+                us = [u for _, u in all_units(w) if u["name"] == name]
+                for u in us:
+                    self.assertIn(f"{len(us)}× diese Woche", u["why"], m)
+                    if name == "Oberkörper-EMOM":
+                        self.assertIn(f"in nur {u['plannedDurationMin']} Minuten", u["why"])
+
+    def test_breakfast_only_in_the_morning(self):
+        seen = set()
+        for m, w in self.weeks:
+            for _, u in all_units(w):
+                if u["name"] == "Langer Lauf":
+                    morning = hm_in(u["detail"]) < 11 * 60
+                    seen.add(morning)
+                    self.assertEqual("nach dem Frühstück" in u["detail"], morning, m)
+        self.assertEqual(seen, {True, False})
+
+    def test_german_numbers(self):
+        for m, w in self.weeks:
+            for wd, u in all_units(w):
+                for text in (u["detail"], u["why"], w["days"][wd]["focus"]):
+                    self.assertIsNone(re.search(r"\d\.\d", text), (m, text))

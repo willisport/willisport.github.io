@@ -4,16 +4,23 @@ on:
   issues:
     types: [labeled]
 
-permissions:
-  contents: write
-  issues: write
+# Die Anfrage kommt von aussen, deshalb:
+# - Texte aus dem Issue nur als Umgebungsvariable weitergeben, nie als Ausdruck in einem Befehl
+# - nur starten, wenn der Besitzer das Label gesetzt hat (der Sync-Worker arbeitet mit seinem Zugang)
+# - nur die noetigen Rechte und nur das eine noetige Paket
+permissions: {}
 
 jobs:
   approve:
-    if: |
+    if: >-
       github.event.label.name == 'genehmigt' &&
-      contains(github.event.issue.labels.*.name, 'login-request')
+      contains(github.event.issue.labels.*.name, 'login-request') &&
+      github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # data/auth-config.json speichern
+      issues: write     # Anfrage loeschen bzw. leeren und schliessen
     steps:
       - uses: actions/checkout@v4
 
@@ -21,12 +28,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Abhaengigkeiten installieren
-        run: pip install -r sync/requirements.txt
+      - name: Verschluesselung bereitstellen
+        run: pip install --quiet --disable-pip-version-check cryptography
 
       - name: Nutzer freischalten und pushen (mit Retry bei Konflikt)
+        id: eintrag
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ALLOW_REPLACE: ${{ contains(github.event.issue.labels.*.name, 'ersetzen') }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: |
           git config user.name "basis-sync-bot"
@@ -35,7 +45,7 @@ jobs:
             (cd sync && python approve_login_from_issue.py)
             git add data/auth-config.json
             if git diff --staged --quiet; then echo "Keine Aenderung noetig"; exit 0; fi
-            git commit -m "Login freigeschaltet via Issue #${{ github.event.issue.number }}"
+            git commit -m "Login freigeschaltet via Issue #$ISSUE_NUMBER"
             if git push; then exit 0; fi
             echo "Push fehlgeschlagen, hole neuesten Stand und versuche erneut..."
             git reset --hard HEAD~1
@@ -45,9 +55,27 @@ jobs:
           echo "Konnte nach mehreren Versuchen nicht pushen." >&2
           exit 1
 
-      - name: Issue kommentieren und schliessen
+      - name: Anfrage aufraeumen oder beantworten
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          GESPEICHERT: ${{ steps.eintrag.outcome }}
+          ERGEBNIS: ${{ steps.eintrag.outputs.ergebnis }}
         run: |
-          gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} --body "✅ Freigeschaltet! Login mit Benutzername + eigenem Passwort ist jetzt möglich (kann bis zu einer Minute dauern, bis die Seite aktualisiert ist)."
-          gh issue close ${{ github.event.issue.number }} --repo ${{ github.repository }}
+          if [ "$GESPEICHERT" = "success" ]; then
+            # Loeschen darf je nach Einstellung nur der Besitzer selbst. Geht es nicht: Text leeren und schliessen.
+            if gh issue delete "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --yes; then exit 0; fi
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --silent \
+              -f title="Login-Anfrage (erledigt)" -f body="Erledigt." -f state=closed -f state_reason=completed
+            exit 0
+          fi
+          case "$ERGEBNIS" in
+            vergeben)  TEXT="Nicht freigeschaltet: Diesen Namen gibt es schon. Zum Ersetzen erst den alten Login blockieren (oder hier das Label \"ersetzen\" dazusetzen), dann nochmal freischalten." ;;
+            gesperrt)  TEXT="Nicht freigeschaltet: Dieser Name ist gesperrt. Bitte mit einem anderen Namen neu anfragen." ;;
+            ungueltig) TEXT="Nicht freigeschaltet: Die Anfrage ist unvollstaendig. Bitte die Seite neu laden und neu anfragen." ;;
+            *)         TEXT="Nicht freigeschaltet: technischer Fehler. Bitte spaeter nochmal freischalten." ;;
+          esac
+          # Label wieder weg, sonst loest ein zweiter Versuch nichts aus
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/genehmigt" --silent || true
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$TEXT"

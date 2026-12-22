@@ -5,10 +5,10 @@
   * Wochenrueckblick (Standard Sonntag 20:00): Soll/Ist, naechste Woche, Vorschlag, Wettkampf-Countdown, Schuhe
 
 Die Uhrzeiten stellt Willi auf der Website ein (Dienstplan -> Einstellungen -> Telegram); sie stehen
-verschluesselt in den Overrides (__plan.settings.telegram). Der Sync-Workflow laeuft alle 10 Minuten und
-ruft `python telegram_agenda.py auto` auf: gesendet wird, sobald die Uhrzeit (Berliner Zeit, Sommer-/
+verschluesselt in den Overrides (__plan.settings.telegram). telegram_auto.yml und sync.yml rufen mehrmals pro
+Stunde `python telegram_agenda.py auto` auf: gesendet wird, sobald die Uhrzeit (Berliner Zeit, Sommer-/
 Winterzeit automatisch) erreicht ist und fuer diesen Tag noch nichts ging (data/telegram-state.json).
-Verspaetet sich GitHub, wird bis zu 3 Stunden nachgeholt.
+Verspaetet sich GitHub, wird bis zu 2 Stunden nachgeholt (LATE_WINDOW).
 
 Liest den vom Planer erzeugten Langzeitplan (data/plan.enc.json) bzw. die Tagesdaten
 (data/training-data.enc.json), entschluesselt mit DATA_ENCRYPTION_KEY.
@@ -26,6 +26,9 @@ from zoneinfo import ZoneInfo
 import requests
 
 import mail_check
+from plan_match import (
+    add_days, count_pflicht, is_sick, manual_status, manual_time, open_sick_from, place_units, planned_detail, planned_km, sick_ranges, split_rope,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN_PATH = os.path.join(ROOT, "data", "plan-template.json")
@@ -76,7 +79,8 @@ def get_weather(target_date):
         rain = d["precipitation_probability_max"][idx]
         return f"🌤️ {WEATHER_CODES.get(code, 'Wetter')}, {lo}–{hi}°C, Regenwahrscheinlichkeit {rain} %"
     except Exception as e:
-        return f"🌤️ Wetter nicht abrufbar ({e})"
+        print("Wetter nicht abrufbar:", type(e).__name__)
+        return ""
 
 
 def load_plan():
@@ -106,6 +110,19 @@ def load_generated_plan():
     return _decrypt_file(GENERATED_PLAN_PATH)
 
 
+class InputsUnreadable(RuntimeError):
+    pass
+
+
+def load_overrides():
+    """Eingaben der Website; {} wenn es keine gibt. Unlesbar trotz Schluessel = lieber nichts senden als etwas Falsches
+    (z. B. Training ankuendigen, obwohl er krank gemeldet ist)."""
+    out = _decrypt_file(OVERRIDES_PATH)
+    if out is None and os.environ.get("DATA_ENCRYPTION_KEY") and os.path.exists(OVERRIDES_PATH):
+        raise InputsUnreadable("Eingaben der Website nicht lesbar - es wird nichts gesendet")
+    return out or {}
+
+
 def load_training_data():
     return _decrypt_file(DATA_PATH)
 
@@ -113,7 +130,7 @@ def load_training_data():
 def load_config(overrides=None):
     """Telegram-Zeiten aus den Overrides (Website-Einstellungen), mit Standardwerten aufgefuellt."""
     if overrides is None:
-        overrides = _decrypt_file(OVERRIDES_PATH) or {}
+        overrides = load_overrides()
     raw = (((overrides.get("__plan") or {}).get("settings") or {}).get("telegram")) or {}
     cfg = {}
     for slot, default in DEFAULT_CFG.items():
@@ -144,65 +161,124 @@ def day_for_date(plan, d, generated=None):
     override = plan.get("weekOverrides", {}).get(mon, {}).get("days", {}).get(wd)
     if override:
         return override
-    return next(day for day in plan["weekPattern"] if day["weekday"] == wd)
+    return next((day for day in plan["weekPattern"] if day["weekday"] == wd), {})
 
 
-TIME_ANNOTATION_RE = re.compile(r" · \d{2}:\d{2} Uhr(, nüchtern)?( \(angepasst\))?$")
+TIME_ANNOTATION_RE = re.compile(r" · (\d{2}:\d{2}) Uhr(?:, ([^·(]*?))?(?: \(angepasst\))?$")
 
 
 def day_with_overrides(plan, d, generated, overrides):
-    """Tagesplan inkl. Willis manueller Aenderungen auf der Website: verschobene Einheiten (__moves)
-    und angepasste Uhrzeiten (__times) - sonst wuerde Telegram etwas anderes sagen als die Seite."""
+    """Tagesplan inkl. Willis Aenderungen auf der Website: verschobene Einheiten (__moves), angepasste Uhrzeiten
+    (__times) und Haken - sonst wuerde Telegram etwas anderes sagen als die Seite."""
     day = copy.deepcopy(day_for_date(plan, d, generated))
     if not overrides:
         return day
-    iso, wd = d.strftime("%Y-%m-%d"), WEEKDAYS[d.weekday()]
-    mon = monday_of(d).strftime("%Y-%m-%d")
-    week_days = (((generated or {}).get("weeks") or {}).get(mon) or {}).get("days") or {}
-    units = list(day.get("units", []))
-    for key, target in (overrides.get("__moves") or {}).items():
-        try:
-            wk, home, name = key.split("|")
-        except ValueError:
-            continue
-        if wk != mon:
-            continue
-        if wk == mon and home == wd and target != iso:
-            units = [u for u in units if u.get("name") != name]
-        elif wk == mon and target == iso and home != wd:
-            src = next((u for u in (week_days.get(home) or {}).get("units", []) if u.get("name") == name), None)
-            if src and not any(u.get("name") == name for u in units):
-                units.append(copy.deepcopy(src))
-    times = overrides.get("__times") or {}
-    for u in units:
-        t = times.get(f"{iso}|{u.get('name')}")
-        if t:
-            u["detail"] = TIME_ANNOTATION_RE.sub("", u.get("detail", "")) + f" · {t} Uhr (angepasst)"
+    mon, iso = monday_of(d), d.strftime("%Y-%m-%d")
+    week = {wd: day_for_date(plan, mon + timedelta(days=i), generated) for i, wd in enumerate(WEEKDAYS)}
+    today = [e for e in place_units(week, mon.strftime("%Y-%m-%d"), overrides.get("__moves")) if e["date"] == iso]
+    units = []
+    for e in sorted(today, key=lambda e: e["home"] != WEEKDAYS[d.weekday()]):       # eigene zuerst, dann die hierher verschobenen
+        u, time = copy.deepcopy(e["unit"]), manual_time(overrides, e)
+        if time or e["home"] != WEEKDAYS[d.weekday()]:                              # die alte Uhrzeit galt fuer den anderen Tag
+            u["detail"] = TIME_ANNOTATION_RE.sub("", u.get("detail") or "") + (f" · {time} Uhr (angepasst)" if time else "")
+        st = manual_status(overrides, e)
+        if st:
+            u["status"] = st
+        units.append(u)
     day["units"] = units
     return day
 
 
+# ---------------------------------------------------------------------------
+# Texte: kurz, das Wichtigste zuerst
+# ---------------------------------------------------------------------------
+
+ICONS = {"lauf": "🏃", "rad": "🚴", "kraft": "🏋️", "core": "🧘", "emom": "🔥"}
+
+
+def day_name(iso):
+    d = date.fromisoformat(iso)
+    return f"{WEEKDAYS[d.weekday()][:2]} {d.strftime('%d.%m.')}"
+
+
+def unit_title(u):
+    """Anzeigename ohne Zusatz in Klammern ("Mobility Beine (12 min)" -> "Mobility Beine"); nur "leicht"/"locker" bleibt."""
+    return re.sub(r"\s*\((?!leicht|locker)[^)]*\)\s*$", "", str(u.get("title") or u.get("name") or ""))
+
+
+def unit_time(u):
+    """(Uhrzeit oder None, Zusatz wie "nüchtern")"""
+    m = TIME_ANNOTATION_RE.search(str(u.get("detail") or ""))
+    return (m.group(1), (m.group(2) or "").strip()) if m else (None, "")
+
+
+def unit_facts(u):
+    """Das Wesentliche einer Einheit in ein paar Worten: "10 km", "5×3 min hart", "60 min, 165 W"."""
+    text = split_rope(TIME_ANNOTATION_RE.sub("", planned_detail(u)))[1]
+    mins = u.get("plannedDurationMin")
+    dur = f"{mins} min" if mins else ""
+    if u.get("type") == "lauf":
+        for pattern, fmt in ((r"(\d+×\d+) min\b", "{} min hart"), (r"(\d+)× bergauf", "{}× bergauf"), (r"(\d+ Runden à [\d.,]+) km", "{} km")):
+            m = re.search(pattern, text)
+            if m:
+                return fmt.format(m.group(1).replace(".", ","))
+        km = planned_km(u)
+        if km:
+            return f"{de_num(km)} km"
+        if str(u.get("name") or "").startswith("Wettkampf"):
+            return ""
+    elif u.get("type") == "rad" and "Ergo" not in str(u.get("name") or ""):
+        m = re.search(r"(\d+) min\b", text)
+        watt, cap = re.search(r"(\d+) W\b", text), re.search(r"Puls max\. (\d+)", text)
+        load = f"{watt.group(1)} W" if watt else f"Puls höchstens {cap.group(1)}" if cap else ""
+        return ", ".join(x for x in (f"{m.group(1)} min" if m else dur, load) if x)
+    if dur:
+        return dur
+    first = re.sub(r"\s*\([^)]*\)", "", text.split(" · ")[0]).strip()
+    return first if len(first) <= 60 else first[:60].rsplit(" ", 1)[0] + " …"
+
+
+def unit_lines(u):
+    time, extra = unit_time(u)
+    rope = split_rope(planned_detail(u))[0]
+    facts = [unit_facts(u)] + (["nüchtern"] if extra.startswith("nüchtern") else []) + (["freiwillig"] if u.get("tag") == "bonus" else [])
+    head = " ".join(x for x in (ICONS.get(u.get("type"), "•"), time, unit_title(u)) if x)
+    line = head + ": " + ", ".join(f for f in facts if f) if any(facts) else head
+    if u.get("status") == "done":
+        line += " ✅"
+    return [line] + ([f"      vorher Seilspringen {rope}"] if rope else [])
+
+
+FOCUS_KEEP = re.compile(r"^(Arbeit|Abfahrt|zurück|Schule|Uni|Termin|Harter Kurstag|Ruhetag|Wiedereinstieg|Pause|Nur wenn du gesund bist|.*-Beschwerden)")
+
+
+def day_info(focus, sick=False):
+    """Schicht, Abfahrt, Termine und Besonderheiten aus der Tageszeile. Die Liste der Einheiten am Ende steht ohnehin darunter."""
+    text = re.sub(r"\s*\(Fahrt je [^)]*\)", "", str(focus or ""))
+    parts = [re.sub(r"^(Ruhetag[^(]*?)\s*\(.*\)$", r"\1", p) for p in text.split(" · ")
+             if FOCUS_KEEP.match(p) and not (sick and re.match(r"Ruhetag|Wiedereinstieg|Pause", p))]
+    return " · ".join(parts)
+
+
 def boots_line(units):
-    """Boots-Empfehlung (Blackroll Compression Boots 2.0, Druckstufe 2-5) - gleiche Regel wie js/app.js recoveryForDay."""
+    """Boots-Empfehlung (Blackroll Compression Boots 2.0, Druckstufe 2-5) - gleiche Regel wie js/units.js recoveryForDay."""
     items = [u for u in (units or []) if u and u.get("status") != "skipped"]
     load = 0.0
     hardest = False
     for u in items:
         n = str(u.get("name") or "")
-        m = re.match(r"\s*(\d+(?:[.,]\d+)?)", str(u.get("detail") or ""))
-        km = float(m.group(1).replace(",", ".")) if m else 0.0
         if re.search(r"Backyard|Simulation", n, re.I):
             hardest = True
         if re.search(r"Langer Lauf|VO2|Intervall|Schwelle|Backyard|schwere?s? Bein|Beintraining", n, re.I):
             load += 4
+        elif re.match(r"Ergo", n, re.I):                                  # harte Bloecke, auch wenn sie als Rad zaehlen
+            load += 1.5 if re.search(r"leicht", n, re.I) else 4
         elif u.get("type") == "lauf":
-            load += 4 if km >= 10 else 1.5
-        elif u.get("type") == "kraft":
+            load += 4 if (planned_km(u) or 0) >= 10 else 1.5
+        elif u.get("type") in ("kraft", "emom"):
             load += 1.5
         elif u.get("type") == "rad":
             load += 1
-        elif u.get("type") == "emom":
-            load += 1.5
         else:
             load += 0.25
     if load >= 4:
@@ -212,22 +288,51 @@ def boots_line(units):
     return "🥾 Boots: Grün, Stufe 2, 30 min"
 
 
-def format_message(d, day):
-    de_wd = WEEKDAYS[d.weekday()]
-    header = f"{de_wd}, {d.strftime('%d.%m.%Y')}"
-    lines = [f"📋 {header}", day.get("focus", ""), ""]
+def sick_text(plan_inputs, iso):
+    """Zwei Zeilen fuer einen Krankheitstag: kein Training, und wie es weitergeht."""
+    ranges, healthy = sick_ranges(plan_inputs, iso), add_days(iso, 1)
+    while is_sick(ranges, healthy):                       # mehrere Meldungen direkt hintereinander: erst nach dem letzten Tag geht es weiter
+        healthy = add_days(healthy, 1)
+    open_from = open_sick_from(plan_inputs)
+    if open_from and open_from <= iso:
+        nxt = "Wenn du wieder fit bist: melde dich auf der Website gesund, dann geht es locker weiter."
+    else:
+        nxt = f"Ab {day_name(healthy)} geht es locker weiter."
+    return "🤒 Kein Training. Gute Besserung!\n" + nxt
 
-    icons = {"lauf": "🏃", "rad": "🚴", "kraft": "🏋️", "core": "🧘", "emom": "🔥"}
-    for u in day.get("units", []):
-        icon = icons.get(u.get("type"), "•")
-        lines.append(f"{icon} {u['name']}: {u.get('detail', '')}")
 
-    if not day.get("units"):
-        lines.append("Kein Training geplant.")
-
+def format_message(d, day, sick=None):
+    lines = [f"📋 {WEEKDAYS[d.weekday()]}, {d.strftime('%d.%m.%Y')}"]
+    info = day_info(day.get("focus"), bool(sick))
+    if info:
+        lines.append(info)
     lines.append("")
-    lines.append(boots_line(day.get("units")))
+    if sick:
+        return "\n".join(lines + [sick])
+    units = [u for u in day.get("units") or [] if u.get("status") != "skipped"]
+    morning = [u for u in units if "Mobility" in str(u.get("name") or "")]             # macht er gleich nach dem Aufstehen
+    rest = sorted((u for u in units if u not in morning), key=lambda u: unit_time(u)[0] or "99")
+    for u in morning + rest:
+        lines += unit_lines(u)
+    if not units:
+        lines.append("Kein Training geplant.")
+    lines += ["", boots_line(units)]
     return "\n".join(lines).strip()
+
+
+ROSTER_WARN_DAYS = 7
+
+
+def roster_line(overrides, today):
+    """Eine Zeile, wenn der Dienstplan in hoechstens 7 Tagen endet (oder gerade geendet hat)."""
+    until = ((overrides or {}).get("__plan") or {}).get("rosterUntil")
+    try:
+        left = (date.fromisoformat(until) - today).days
+    except (TypeError, ValueError):
+        return ""
+    if not -ROSTER_WARN_DAYS <= left <= ROSTER_WARN_DAYS:
+        return ""
+    return f"📅 Dein Dienstplan {'endet am' if left >= 0 else 'endete am'} {day_name(until)} Lade den neuen auf der Website hoch."
 
 
 def get_mail_summary():
@@ -267,8 +372,12 @@ def build_daily(mode, now, plan, generated, with_extras=True, overrides=None):
     """mode: 'morning' (heute) oder 'evening' (morgen). now: Berliner Datum/Zeit."""
     target = now + (timedelta(days=1) if mode == "evening" else timedelta(days=0))
     day = day_with_overrides(plan, target, generated, overrides)
-    prefix = "☀️ Guten Morgen! Heute steht an:\n\n" if mode == "morning" else "🌙 Für morgen:\n\n"
-    parts = [prefix + format_message(target, day)]
+    inputs, iso = (overrides or {}).get("__plan"), target.strftime("%Y-%m-%d")
+    sick = sick_text(inputs, iso) if is_sick(sick_ranges(inputs, now.strftime("%Y-%m-%d")), iso) else None
+    prefix = "🌙 Für morgen:" if mode == "evening" else "☀️ Guten Morgen!" if sick else "☀️ Guten Morgen! Heute steht an:"
+    parts = [prefix + "\n\n" + format_message(target, day, sick)]
+    if mode == "evening":
+        parts.append(roster_line(overrides, now.date() if isinstance(now, datetime) else now))
     if with_extras:
         parts.append(get_weather(target))
         mail = get_mail_summary()
@@ -342,55 +451,63 @@ def weeks_until(d_iso, today):
         return None, None
 
 
-def format_weekly(data, generated, today):
+def format_weekly(data, generated, today, overrides=None):
     """Wochenrueckblick (Soll/Ist), Vorschau naechste Woche, Vorschlag, Countdown, Schuhe."""
     wk = data["week"]
     t, a = wk.get("targets") or {}, wk.get("actuals") or {}
     mon = date.fromisoformat(wk["startDate"])
     kw = mon.isocalendar()[1]
     lines = [f"📊 Wochenrückblick KW {kw} ({mon.strftime('%d.%m.')}–{(mon + timedelta(days=6)).strftime('%d.%m.')})", ""]
-    lines.append(f"🏃 Laufen: {de_num(a.get('runVolumeKm', 0))} / {de_num(t.get('runVolumeKm', 0))} km{pct(a.get('runVolumeKm', 0), t.get('runVolumeKm', 0))}")
-    lines.append(f"🚴 Rad: {de_num(a.get('bikeVolumeKm', 0), 0)} / {de_num(t.get('bikeVolumeKm', 0), 0)} km{pct(a.get('bikeVolumeKm', 0), t.get('bikeVolumeKm', 0))}")
-    lines.append(f"⏱ Zeit: {fmt_h(a.get('timeMin', 0))} / {fmt_h(t.get('timeMin', 0))}{pct(a.get('timeMin', 0), t.get('timeMin', 0))}")
+    for icon, name, key, digits in (("🏃", "Laufen", "runVolumeKm", 1), ("🚴", "Rad", "bikeVolumeKm", 0)):
+        if a.get(key) or t.get(key):
+            lines.append(f"{icon} {name}: {de_num(a.get(key, 0), digits)} / {de_num(t.get(key, 0), digits)} km{pct(a.get(key, 0), t.get(key, 0))}")
+    if a.get("timeMin") or t.get("timeMin"):                       # ganze Woche krank: "0 h von 0 h" sagt nichts
+        lines.append(f"⏱ Zeit: {fmt_h(a.get('timeMin', 0))} / {fmt_h(t.get('timeMin', 0))}{pct(a.get('timeMin', 0), t.get('timeMin', 0))}")
 
-    must = [(d["weekday"], u) for d in wk.get("days", []) for u in d.get("units", []) if u.get("tag") == "pflicht"]
-    done = [1 for _, u in must if u.get("status") == "done"]
-    if must:
-        lines.append(f"✅ Pflichteinheiten: {len(done)} von {len(must)} erledigt")
-        missed = [f"{wd[:2]} {u['name']}" for wd, u in must if u.get("status") != "done"]
+    known = (data.get("garminAt") or data.get("syncedAt") or today.isoformat())[:10]        # neuere Tage kennt der letzte Stand noch nicht
+    done, missed = count_pflicht(wk.get("days"), wk["startDate"], overrides or {}, today.isoformat(), known)
+    if done or missed:
+        lines.append(f"✅ Pflichteinheiten: {len(done)} von {len(done) + len(missed)} erledigt")
         if missed:
-            lines.append("   offen: " + ", ".join(missed[:5]) + ("…" if len(missed) > 5 else ""))
+            names = [f"{day_name(e['date'])[:2]} {unit_title(e['unit'])}" for e in missed]
+            lines.append("   nicht geschafft: " + ", ".join(names[:5]) + ("…" if len(names) > 5 else ""))
+    inputs = (overrides or {}).get("__plan") or {}
+    ranges = sick_ranges(inputs, today.isoformat())
+    sick_days = sum(is_sick(ranges, add_days(wk["startDate"], i)) for i in range(7) if add_days(wk["startDate"], i) <= today.isoformat())
+    if sick_days:
+        lines.append(f"🤒 {sick_days} {'Tag' if sick_days == 1 else 'Tage'} krank, das zählt nicht mit")
 
-    nxt_mon = (mon + timedelta(days=7)).strftime("%Y-%m-%d")
+    nxt_mon = add_days(wk["startDate"], 7)
     nxt = ((generated or {}).get("weeks") or {}).get(nxt_mon)
     if nxt:
         meta = nxt.get("meta") or {}
         tg = meta.get("targets") or {}
-        lines += ["", f"➡️ Nächste Woche ({date.fromisoformat(nxt_mon).strftime('%d.%m.')}): {meta.get('label', '')}",
-                  f"   Ziel: Lauf {de_num(tg.get('runVolumeKm', 0))} km · Rad {de_num(tg.get('bikeVolumeKm', 0), 0)} km · {fmt_h(tg.get('timeMin', 0))}"]
+        lines += ["", f"➡️ Nächste Woche ({date.fromisoformat(nxt_mon).strftime('%d.%m.')}): {meta.get('label', '')}"]
+        if open_sick_from(inputs):
+            lines.append("   Vorläufig, weil du noch krank gemeldet bist.")
+        lines.append(f"   Ziel: Lauf {de_num(tg.get('runVolumeKm', 0))} km · Rad {de_num(tg.get('bikeVolumeKm', 0), 0)} km · {fmt_h(tg.get('timeMin', 0))}")
         hl = hours_line(nxt)
         if hl:
             lines.append(hl)
-        keys = []
-        for wd in WEEKDAYS:
-            for u in (nxt.get("days", {}).get(wd) or {}).get("units", []):
-                if u.get("keySession"):
-                    short = u["detail"].split(" · ")[0][:40]
-                    keys.append(f"{wd[:2]} {u['name']} ({short})")
+        keys = [f"{day_name(e['date'])[:2]} {unit_title(e['unit'])} {unit_facts(e['unit'])}".strip()
+                for e in sorted(place_units(nxt.get("days") or {}, nxt_mon, (overrides or {}).get("__moves")), key=lambda e: e["date"])
+                if e["unit"].get("keySession")]
         if keys:
-            lines.append("   Schlüssel: " + "; ".join(keys))
-        if nxt.get("note"):
+            lines.append("   Wichtig: " + ", ".join(keys))
+        if nxt.get("note") and not (open_sick_from(inputs) and nxt["note"].startswith("Krankheit")):      # steht schon bei "Vorläufig"
             lines.append("   ⚠️ " + nxt["note"])
 
     ps = data.get("planState") or {}
     hint = ps.get("hint")
     if hint:
         lines += ["", "💡 " + hint.get("text", "")]
-    inj_note = None
-    if (ps.get("sick") or {}).get("from") and not (ps.get("sick") or {}).get("to"):
-        inj_note = "Du bist als krank eingetragen – Plan pausiert."
-    if inj_note:
-        lines += ["", "🤒 " + inj_note]
+    if open_sick_from(inputs) or ((ps.get("sick") or {}).get("from") and not (ps.get("sick") or {}).get("to") and not inputs):
+        lines += ["", "🤒 Gute Besserung! Das Training pausiert, bis du dich auf der Website gesund meldest."]
+    if data.get("garminError"):
+        lines += ["", f"⚠️ {data['garminError']}. Die Werte können älter sein."]
+    roster = roster_line(overrides, today)
+    if roster:
+        lines += ["", roster]
 
     st = ps.get("settings") or {}
     if st.get("raceDate"):
@@ -401,12 +518,12 @@ def format_weekly(data, generated, today):
     for shoe in ps.get("shoes") or []:
         if shoe.get("retired"):
             continue
-        warn = " ⚠️ Richtwert fast erreicht – auf Gefühl/Sohle achten" if shoe.get("retireKm") and shoe["km"] >= 0.9 * shoe["retireKm"] else ""
+        warn = " ⚠️ Richtwert fast erreicht, achte auf die Sohle" if shoe.get("retireKm") and shoe["km"] >= 0.9 * shoe["retireKm"] else ""
         lines.append(f"👟 {shoe['name']}: {de_num(shoe['km'])} / {de_num(shoe.get('retireKm', 0), 0)} km{warn}")
 
     tg = (ps.get("metrics") or {}).get("targets") or {}
     if tg.get("ftpStale"):
-        lines.append("🔧 Dein FTP-Wert ist alt – bald einen neuen Test fahren und in der Performance-Seite eintragen.")
+        lines.append("🔧 Dein FTP-Wert ist alt – bald einen neuen Test fahren und auf der Website bei „Werte“ eintragen.")
     return "\n".join(lines)
 
 
@@ -466,7 +583,11 @@ def due_reminders(overrides, now, state):
 def run_auto(now=None, send_fn=None, cfg=None):
     now = now or datetime.now(BERLIN)
     send_fn = send_fn or send
-    overrides = _decrypt_file(OVERRIDES_PATH) or {}
+    try:
+        overrides = load_overrides()
+    except InputsUnreadable as e:
+        print("Telegram:", e)
+        return []
     cfg = cfg or load_config(overrides)
     state = load_state()
     slots = due_slots(cfg, now, state)
@@ -483,7 +604,7 @@ def run_auto(now=None, send_fn=None, cfg=None):
             sent.append("reminder:" + rid)
             print("gesendet: Erinnerung", rid)
         except Exception as e:
-            print(f"Telegram: Erinnerung {rid} fehlgeschlagen ({type(e).__name__}: {e}) - naechster Lauf versucht es erneut")
+            print(f"Telegram: Erinnerung {rid} fehlgeschlagen ({type(e).__name__}) - naechster Lauf versucht es erneut")
     for slot in slots:
         try:
             if slot == "weekly":
@@ -491,7 +612,7 @@ def run_auto(now=None, send_fn=None, cfg=None):
                 if not data:
                     print("Telegram: Wochenrueckblick uebersprungen (keine Daten)")
                     continue
-                text = format_weekly(data, generated, now.date())
+                text = format_weekly(data, generated, now.date(), overrides)
             else:
                 text = build_daily(slot, now, plan, generated, overrides=overrides)
             send_fn(text)
@@ -499,7 +620,7 @@ def run_auto(now=None, send_fn=None, cfg=None):
             sent.append(slot)
             print("gesendet:", slot)
         except Exception as e:
-            print(f"Telegram: {slot} fehlgeschlagen ({type(e).__name__}: {e}) - naechster Lauf versucht es erneut")
+            print(f"Telegram: {slot} fehlgeschlagen ({type(e).__name__}) - naechster Lauf versucht es erneut")
     if sent:
         save_state(state)
     return sent
@@ -516,9 +637,9 @@ def main():
         if not data:
             print("keine Daten")
             return
-        send(format_weekly(data, load_generated_plan(), now.date()))
+        send(format_weekly(data, load_generated_plan(), now.date(), load_overrides()))
     else:
-        send(build_daily(mode, now, load_plan(), load_generated_plan(), overrides=_decrypt_file(OVERRIDES_PATH) or {}))
+        send(build_daily(mode, now, load_plan(), load_generated_plan(), overrides=load_overrides()))
     print("gesendet:", mode)
 
 

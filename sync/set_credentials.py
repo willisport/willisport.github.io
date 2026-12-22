@@ -9,45 +9,37 @@ Aufruf:
 import os
 from getpass import getpass
 
-from dotenv import set_key
+from dotenv import dotenv_values, set_key
 
-ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
-if not os.path.exists(ENV_PATH):
-    open(ENV_PATH, "w").close()
+ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+
+FIELDS = (
+    ("Garmin", (("  E-Mail", "GARMIN_EMAIL", False), ("  Passwort", "GARMIN_PASSWORD", True))),
+    ("Renpho", (("  E-Mail", "RENPHO_EMAIL", False), ("  Passwort", "RENPHO_PASSWORD", True))),
+)
 
 
 def ask(label, current, secret=False):
-    hint = " (leer lassen = unveraendert)" if current else ""
-    prompt = f"{label}{hint}: "
+    """Neuer Wert oder None = nichts eingegeben."""
+    prompt = f"{label}{' (leer lassen = unveraendert)' if current else ''}: "
     value = getpass(prompt) if secret else input(prompt)
-    return value.strip() if value.strip() else current
-
-
-def read_current(key):
-    if not os.path.exists(ENV_PATH):
-        return ""
-    with open(ENV_PATH, "r", encoding="utf-8") as f:
-        for line in f:
-            if line.startswith(f"{key}="):
-                return line.split("=", 1)[1].strip()
-    return ""
+    return value.strip() or None
 
 
 def main():
-    print("Garmin:")
-    garmin_email = ask("  E-Mail", read_current("GARMIN_EMAIL"))
-    garmin_password = ask("  Passwort", read_current("GARMIN_PASSWORD"), secret=True)
-
-    print("\nRenpho:")
-    renpho_email = ask("  E-Mail", read_current("RENPHO_EMAIL"))
-    renpho_password = ask("  Passwort", read_current("RENPHO_PASSWORD"), secret=True)
-
-    set_key(ENV_PATH, "GARMIN_EMAIL", garmin_email)
-    set_key(ENV_PATH, "GARMIN_PASSWORD", garmin_password)
-    set_key(ENV_PATH, "RENPHO_EMAIL", renpho_email)
-    set_key(ENV_PATH, "RENPHO_PASSWORD", renpho_password)
-
-    print(f"\nGespeichert in {ENV_PATH}")
+    if not os.path.exists(ENV_PATH):
+        open(ENV_PATH, "w").close()
+    current = dotenv_values(ENV_PATH)
+    changed = {}
+    for title, fields in FIELDS:
+        print(f"{title}:")
+        for label, key, secret in fields:
+            value = ask(label, current.get(key), secret)
+            if value is not None:
+                changed[key] = value
+    for key, value in changed.items():                      # nur Neues schreiben, alles andere bleibt wie es ist
+        set_key(ENV_PATH, key, value)
+    print(f"\n{'Gespeichert in ' + ENV_PATH if changed else 'Nichts geaendert.'}")
     print("Jetzt testen mit: python sync.py")
 
 

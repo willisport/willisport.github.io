@@ -1,0 +1,98 @@
+/* ==========================================================================
+   Tab Coach: Empfehlung, Gespraech, Stand. Nur Farben aus den Variablen (hell, dunkel, beide Designs).
+   ========================================================================== */
+
+.coach-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1180px) { .coach-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+.coach-cols > .stack { align-content: start; }
+
+/* ---------- Empfehlung ---------- */
+
+.coach-now { --cc: var(--teal); border-left: 4px solid var(--cc); }
+.coach-now.is-watch, .coach-now.is-warn { --cc: var(--amber); }
+.coach-now.is-rest { --cc: var(--ocean-500); }
+html[data-design="plain"] .coach-now { border-left: 4px solid var(--cc); }
+.coach-now-head { display: flex; align-items: center; gap: 14px; }
+.coach-now-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 14px; background: color-mix(in srgb, var(--cc) 16%, transparent); color: var(--cc); }
+.coach-now-title { margin: 2px 0 0; font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+.coach-now .cq-list { margin-top: 12px; }
+.coach-now .cq-chips { margin-top: 14px; }
+.coach-steps { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); display: grid; gap: 6px; }
+
+/* ---------- Fragen und Antworten ---------- */
+
+.coach-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (min-width: 720px) { .coach-quick { grid-template-columns: repeat(3, 1fr); } }
+.coach-quick .cq-chip { justify-content: center; text-align: center; }
+.cq-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cq-chip { display: inline-flex; align-items: center; gap: 5px; min-height: var(--tap); padding: 8px 14px; border: 1px solid var(--border-soft); border-radius: 14px; background: var(--surface-2); color: var(--text); font: 600 14px/1.25 var(--font-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.cq-chip:hover { border-color: var(--ocean-500); }
+.cq-chip.is-link { color: var(--accent-ink); }
+.coach-form { display: flex; gap: 8px; margin-top: 12px; }
+.coach-form .text-input { flex: 1; min-width: 0; min-height: 50px; font-size: 16px; }
+.coach-form .btn-big { flex: none; width: 50px; min-width: 50px; min-height: 50px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.coach-mic.is-listening { border-color: var(--amber); color: var(--amber); }
+.coach-log { display: grid; gap: 16px; margin-top: 14px; }
+.coach-log > .card-note { margin: 0; }
+.cq { display: grid; gap: 8px; min-width: 0; }
+.cq + .cq { padding-top: 16px; border-top: 1px solid var(--border-soft); }
+.cq-q { justify-self: end; max-width: 88%; padding: 8px 14px; border-radius: 16px 16px 4px 16px; background: var(--accent-soft); font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.cq-a { display: grid; gap: 5px; font-size: 15px; line-height: 1.45; color: var(--text-dim); }
+.cq-a p { margin: 0; overflow-wrap: anywhere; }
+.cq-a p.is-first { font-weight: 650; color: var(--text); }
+.cq-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; font-size: 14.5px; line-height: 1.4; }
+.cq-row.is-wide { grid-template-columns: 116px minmax(0, 1fr); padding: 6px 0; }
+.cq-row b { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.cq-row span { min-width: 0; color: var(--text-dim); overflow-wrap: anywhere; }
+.cq-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14.5px; line-height: 1.45; color: var(--text-dim); }
+.cq-list li { position: relative; padding-left: 15px; overflow-wrap: anywhere; }
+.cq-list li::before { content: ""; position: absolute; left: 1px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+
+/* Rueckfrage: Rahmen in der Akzentfarbe, solange sie offen ist */
+.cq-change { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border-soft); border-radius: 16px; background: var(--surface-2); }
+.cq-change.is-offen { border: 2px solid var(--ocean-500); }
+.cq-change.is-nein, .cq-change.is-zurueck { gap: 4px; }
+.cq-label { font-size: 13px; font-weight: 650; color: var(--muted); }
+.cq-change.is-offen .cq-label { color: var(--accent-ink); }
+.cq-change.is-ja .cq-label { color: var(--teal); }
+.cq-title { font-family: var(--font-display); font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.cq-change.is-nein .cq-title, .cq-change.is-zurueck .cq-title { font-size: 15px; font-weight: 600; color: var(--text-dim); }
+.cq-warn { display: flex; gap: 9px; margin: 0; font-size: 14px; line-height: 1.4; }
+.cq-warn svg { flex: none; margin-top: 1px; color: var(--amber); }
+.cq-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.cq-change > .btn-act { justify-self: start; }
+.cq-alt { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.coach-old { margin-top: 12px; }
+.coach-old > summary, .st-more > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer; list-style: none; font-size: 14.5px; font-weight: 600; color: var(--accent-ink); }
+.coach-old > summary::-webkit-details-marker, .st-more > summary::-webkit-details-marker, .rule-row > summary::-webkit-details-marker { display: none; }
+
+/* ---------- Stand ---------- */
+
+.st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--border-soft); }
+.card-head + .st-row { border-top: 0; padding-top: 0; }
+.st-ic { flex: none; display: inline-flex; color: var(--accent-ink); }
+.st-ic.is-watch { color: var(--amber); }
+.st-text { flex: 1 1 130px; min-width: 0; font-size: 15px; line-height: 1.3; }
+.st-text b { font-weight: 600; }
+.st-text small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.st-row .btn-act { flex: none; }
+.st-more { border-top: 1px solid var(--border-soft); }
+.st-more > .cq-chips, .st-more > .cq-btns, .st-more > .card-note { margin: 0 0 12px; }
+
+/* ---------- Regeln ---------- */
+
+.rule-list { display: grid; }
+.rule-row { padding: 10px 0; font-size: 15px; }
+.rule-row + .rule-row { border-top: 1px solid var(--border-soft); }
+details.rule-row { padding: 0; }
+.rule-row > summary { display: flex; align-items: center; min-height: 48px; cursor: pointer; list-style: none; font-weight: 600; }
+.rule-row b { font-weight: 600; }
+.rule-row p { margin: 3px 0 0; font-size: 14.5px; line-height: 1.5; color: var(--text-dim); }
+details.rule-row p { margin: 0 0 14px; }
+.rule-row a { display: inline-block; margin: -13px 0; padding: 13px 6px 13px 2px; color: var(--accent-ink); white-space: nowrap; }
+
+/* Aufklapp-Karten im Coach: ganze Zeile gut antippbar */
+#tab-coach .fold-card > summary { min-height: var(--tap); margin-top: -8px; margin-bottom: -8px; }
+#tab-coach .fold-card[open] > summary { margin-bottom: 0; }
+.coach-old > summary::after, .st-more > summary::after, .rule-row > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.coach-old[open] > summary::after, .st-more[open] > summary::after, .rule-row[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }

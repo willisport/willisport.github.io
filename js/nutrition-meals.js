@@ -1,10 +1,10 @@
 /* ---------------------------------------------------------------------------
-   Ernährung: Mahlzeiten-Slots (passend zum Training), Beispiel-Mahlzeiten mit
-   automatisch angepassten Mengen, Kohlenhydrat- und Eiweiß-Helfer.
+   Ernährung: Uhrzeiten und Mengen der Mahlzeiten (passend zu Training, Fahrt und Schicht),
+   Essen beim Laufen, Beispiele mit angepassten Mengen, Nährwert-Listen.
    Nährwerte sind gerundete Richtwerte pro 100 g (gekocht bzw. roh wie angegeben).
    --------------------------------------------------------------------------- */
 
-/** c = Kohlenhydrate, p = Eiweiß, f = Fett (g pro 100 g); piece = Gramm pro Stück */
+/** c = Kohlenhydrate, p = Eiweiß, f = Fett (g pro 100 g); piece = Gramm pro Stück; ml = Getränk */
 const NUT_FOODS = {
   oats:        { name: "Haferflocken",             c: 59, p: 13,  f: 7 },
   muesli:      { name: "Müsli (ohne Zucker)",      c: 60, p: 11,  f: 7 },
@@ -20,6 +20,7 @@ const NUT_FOODS = {
   apple:       { name: "Apfel",                    c: 12, p: 0.3, f: 0.2, piece: 180, one: "Apfel", many: "Äpfel" },
   honey:       { name: "Honig",                    c: 82, p: 0.3, f: 0 },
   ricecake:    { name: "Reiswaffeln",              c: 80, p: 7,   f: 2.5 },
+  juice:       { name: "Apfelsaft",                c: 11, p: 0.1, f: 0.1, ml: true },
   berries:     { name: "Beeren",                   c: 10, p: 0.8, f: 0.3 },
   dates:       { name: "Datteln",                  c: 65, p: 2,   f: 0.4 },
   lentils:     { name: "Linsen (trocken)",         c: 50, p: 24,  f: 1.5 },
@@ -37,7 +38,7 @@ const NUT_FOODS = {
   beef:        { name: "Rinderhack (mager, roh)",  c: 0,  p: 21,  f: 5 },
   tofu:        { name: "Tofu",                     c: 1.5, p: 12, f: 6.5 },
   whey:        { name: "Eiweißpulver",             c: 5,  p: 78,  f: 6 },
-  milk:        { name: "Milch (1,5 %)",            c: 4.8, p: 3.4, f: 1.5 },
+  milk:        { name: "Milch (1,5 %)",            c: 4.8, p: 3.4, f: 1.5, ml: true },
   veg:         { name: "Gemüse",                   c: 4,  p: 2,   f: 0.3 },
   tomato:      { name: "Tomatensauce",             c: 6,  p: 1.5, f: 1 },
   oil:         { name: "Olivenöl",                 c: 0,  p: 0,   f: 100 },
@@ -47,21 +48,21 @@ const NUT_FOODS = {
   nutbutter:   { name: "Erdnussmus",               c: 12, p: 25,  f: 50 },
 };
 
-/** Beispiele je Slot-Typ. Mengen sind nur der Startpunkt, sie werden auf das Slot-Ziel skaliert. */
+/** Beispiele je Mahlzeit. Mengen sind nur der Startpunkt, sie werden an das Ziel angepasst. togo = geht auch in der Brotdose */
 const NUT_EXAMPLES = {
   breakfast: [
     { name: "Haferflocken mit Skyr und Banane", items: [["oats", 80], ["skyr", 250], ["banana", 120], ["walnuts", 20]] },
     { name: "Vollkornbrot mit Eiern und Hüttenkäse", items: [["bread", 120], ["egg", 180], ["cottage", 100], ["veg", 100]] },
-    { name: "Müsli mit Quark und Beeren", items: [["muesli", 80], ["quark", 250], ["berries", 100], ["walnuts", 15]] },
-    { name: "Brötchen mit Putenbrust und Rührei", items: [["bun", 120], ["turkeycut", 80], ["egg", 120], ["veg", 100]] },
+    { name: "Müsli mit Quark und Beeren", togo: true, items: [["muesli", 80], ["quark", 250], ["berries", 100], ["walnuts", 15]] },
+    { name: "Brötchen mit Putenbrust und Rührei", togo: true, items: [["bun", 120], ["turkeycut", 80], ["egg", 120], ["veg", 100]] },
     { name: "Porridge mit Eiweißpulver und Apfel", items: [["oats", 70], ["milk", 250], ["whey", 25], ["apple", 180], ["honey", 10]] },
   ],
   lunch: [
     { name: "Reis mit Hähnchen und Gemüse", items: [["rice", 90], ["chicken", 150], ["veg", 200], ["oil", 10]] },
-    { name: "Nudeln mit Thunfisch und Tomatensauce", items: [["pasta", 110], ["tuna", 150], ["tomato", 150], ["oil", 10]] },
+    { name: "Nudeln mit Thunfisch und Tomatensauce", togo: true, items: [["pasta", 110], ["tuna", 150], ["tomato", 150], ["oil", 10]] },
     { name: "Kartoffeln mit Lachs und Gemüse", items: [["potato", 400], ["salmon", 130], ["veg", 200]] },
-    { name: "Couscous mit Putenbrust und Gemüse", items: [["couscous", 90], ["turkey", 150], ["veg", 200], ["oil", 10]] },
-    { name: "Wrap mit Hähnchen, Salat und Avocado", items: [["wrap", 120], ["chicken", 130], ["veg", 150], ["avocado", 50]] },
+    { name: "Couscous mit Putenbrust und Gemüse", togo: true, items: [["couscous", 90], ["turkey", 150], ["veg", 200], ["oil", 10]] },
+    { name: "Wrap mit Hähnchen, Salat und Avocado", togo: true, items: [["wrap", 120], ["chicken", 130], ["veg", 150], ["avocado", 50]] },
     { name: "Reispfanne mit Tofu und Gemüse", items: [["rice", 90], ["tofu", 200], ["veg", 200], ["oil", 10]] },
   ],
   snackPre: [
@@ -83,10 +84,10 @@ const NUT_EXAMPLES = {
   ],
   dinner: [
     { name: "Kartoffeln mit Rinderhack und Gemüse", items: [["potato", 350], ["beef", 150], ["veg", 200], ["oil", 10]] },
-    { name: "Linsen-Pfanne mit Ei", items: [["lentils", 100], ["egg", 120], ["veg", 150], ["oil", 10]] },
-    { name: "Nudeln mit Hähnchen und Gemüse", items: [["pasta", 100], ["chicken", 150], ["veg", 200], ["tomato", 100], ["oil", 10]] },
+    { name: "Linsen-Pfanne mit Ei", togo: true, items: [["lentils", 100], ["egg", 120], ["veg", 150], ["oil", 10]] },
+    { name: "Nudeln mit Hähnchen und Gemüse", togo: true, items: [["pasta", 100], ["chicken", 150], ["veg", 200], ["tomato", 100], ["oil", 10]] },
     { name: "Reis mit Seelachs und Brokkoli", items: [["rice", 90], ["fish", 180], ["veg", 250], ["oil", 10]] },
-    { name: "Abendbrot mit Ei und Käse", items: [["bread", 150], ["egg", 180], ["cheese", 30], ["veg", 150]] },
+    { name: "Abendbrot mit Ei und Käse", togo: true, items: [["bread", 150], ["egg", 180], ["cheese", 30], ["veg", 150]] },
     { name: "Reis mit Garnelen und Gemüse", items: [["rice", 90], ["shrimp", 200], ["veg", 250], ["oil", 10]] },
   ],
 };
@@ -126,148 +127,207 @@ const NUT_PROTEIN_FOODS = [
 ];
 
 const NUT_SLOTS = [
-  { key: "breakfast", name: "Frühstück", time: "07:30", min: 450 },
-  { key: "lunch", name: "Mittagessen", time: "12:30", min: 750 },
-  { key: "snack", name: "Snack", time: "16:00", min: 960 },
-  { key: "dinner", name: "Abendessen", time: "19:30", min: 1170 },
+  { key: "breakfast", name: "Frühstück", min: 450 },
+  { key: "lunch", name: "Mittagessen", min: 750 },
+  { key: "snack", name: "Snack", min: 960 },
+  { key: "dinner", name: "Abendessen", min: 1170 },
 ];
+const NUT_MEAL_MIN = 20;               // so lange dauert eine Mahlzeit mindestens
 
-const nutHm = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + (m || 0); };
-const nutFmtHm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const nutRound = (x, step) => Math.round(x / step) * step;
 
-/** Einheiten des Tages mit Uhrzeit (nur echte Einheiten ab 25 Minuten, ohne Mobility/Core). */
+/* ---------- Einheiten mit Uhrzeit ---------- */
+
+/** main = zaehlt fuers Essen (ab 25 min, ohne Mobility und Core); fasted = frueh und locker, vorher muss nichts gegessen werden */
 function nutSessions(units) {
   return (units || []).filter(u => u.status !== "skipped").map(u => {
-    const g = typeof unitHourGroup === "function" ? unitHourGroup(u) : null;
-    if (!g || g === "Mobility" || g === "Core/Geräte") return null;
-    const mins = Number(u.plannedDurationMin || 0);
-    const t = typeof unitTimeInfo === "function" ? unitTimeInfo(u).time : null;
-    if (!t || mins < 25) return null;
-    const start = nutHm(t);
-    return { name: u.title || u.name, start, end: start + mins, mins };
+    const g = unitHourGroup(u), mins = Number(u.plannedDurationMin) || 0, start = unitStartMin(u);
+    if (!g || start == null || mins <= 0) return null;
+    const main = mins >= 25 && g !== "Mobility" && g !== "Core/Geräte", hard = mins >= 75 || g === "Ergo" || NUT_HARD_RE.test(`${u.name || ""} ${u.title || ""}`);
+    const note = unitTimeInfo(u).note, fasted = main && ((/nüchtern/i.test(note) && !/nicht nüchtern/i.test(note)) || start < 8 * 60 || (start <= 8 * 60 + 30 && !hard));
+    return { unit: u, name: unitTitle(u), group: g, start, end: start + mins, mins, main, hard, fasted };
   }).filter(Boolean).sort((a, b) => a.start - b.start);
 }
 
-/** Vier Mahlzeiten mit Gramm-Zielen. Slots vor/nach einer Einheit bekommen eine Markierung und eine andere Verteilung. */
-function nutSlots(units, c) {
-  const sessions = nutSessions(units);
-  const big = c.load === "hart" || c.load === "sehr hart" || c.trainMin >= 60;
-  const slots = NUT_SLOTS.map(s => {
-    const pre = sessions.find(x => x.start - s.min >= 45 && x.start - s.min <= 180);
-    const post = [...sessions].reverse().find(x => s.min - x.end >= 0 && s.min - x.end <= 150);
-    let tag = null, session = null;
-    if (pre && (!post || pre.start - s.min <= 120)) { tag = "pre"; session = pre; }
-    else if (post) { tag = "post"; session = post; }
-    let min = s.min;
-    if (tag === "pre") min = Math.round((session.start - 100) / 15) * 15;          // ca. 1,5 Stunden vor der Einheit
-    else if (tag === "post") min = Math.round((session.end + 40) / 15) * 15;       // kurz nach der Einheit
-    return { ...s, tag, session, min, time: nutFmtHm(min) };
+/* ---------- Uhrzeiten der Mahlzeiten ----------
+   Regeln, wichtigste zuerst: nie waehrend einer Einheit oder Fahrt; waehrend Schicht, Schule oder eines langen Termins nur "zum Mitnehmen";
+   vor harten Einheiten gut 1,5 Stunden Abstand; bald nach dem Training essen; mindestens 2 Stunden zwischen den Mahlzeiten; moeglichst nah an den ueblichen Zeiten. */
+
+function nutBlocks(day, sessions) {
+  const out = sessions.map(s => ({ from: s.start, to: s.end, kind: "train" })), way = wayTimes(day), away = awayBlocks(day.date).filter(b => b.start < 24 * 60);
+  away.forEach((b, i) => {
+    const end = b.end <= b.start ? 24 * 60 : b.end, back = b.end <= b.start ? 24 * 60 : b.to;
+    const from = i === 0 && way.depart && b.it.kind !== "termin" ? Math.min(b.from, hmToMin(way.depart)) : b.from;
+    const to = i === away.length - 1 && way.back && b.it.kind !== "termin" && hmToMin(way.back) > end ? Math.max(back, hmToMin(way.back)) : back;
+    if (from < b.start) out.push({ from, to: b.start, kind: "way" });
+    out.push({ from: b.start, to: end, kind: end - b.start >= 240 ? "long" : "way", it: b.it });
+    if (to > end) out.push({ from: end, to, kind: "way" });
+  });
+  return out;
+}
+
+/** Beste vier Zeiten: [{min, togo, it}]; gerechnet ueber alle Moeglichkeiten im Viertelstunden-Raster */
+function nutMealTimes(day, sessions, raceStart = null) {
+  const blocks = nutBlocks(day, sessions), work = blocks.filter(b => b.kind === "long");
+  const main = sessions.filter(s => s.main).concat(raceStart == null ? [] : { start: raceStart, end: 24 * 60, hard: true });      // vor dem Start essen wie vor einer harten Einheit
+  const spots = [];
+  for (let t = 5 * 60 + 30; t <= 22 * 60 + 45; t += 15) {
+    const hit = blocks.filter(b => t < b.to && t + NUT_MEAL_MIN > b.from), long = hit.find(b => b.kind === "long");
+    if (!hit.length) spots.push({ min: t, togo: false });
+    else if (hit.length === 1 && long && t >= long.from + 45 && t + NUT_MEAL_MIN <= long.to - 30) spots.push({ min: t, togo: true, it: long.it });
+  }
+  const cost = (slot, s) => {
+    let c = Math.abs(s.min - slot.min) * (slot.key === "breakfast" && s.min < slot.min ? 1.3 : 1) + (s.togo ? (slot.key === "snack" ? 25 : 50) : 0);
+    if (s.min < 390) c += (390 - s.min) * 2;
+    if (s.min > 1290) c += (s.min - 1290) * 1.5;
+    main.forEach(x => {
+      const gap = x.start - s.min - NUT_MEAL_MIN;
+      if (gap < 0) return;
+      if (x.fasted) { c += 900; return; }
+      const need = slot.key === "snack" ? (x.hard ? 60 : 40) : x.hard ? 100 : 60;
+      if (gap < need) c += 40 + (need - gap) * 3;
+    });
+    return c;
+  };
+  const wait = (from, to) => main.reduce((c, x) => (x.end > from && x.end <= to && to - x.end > 75 ? c + Math.min(90, (to - x.end - 75) * 0.8) : c), 0);
+  const solve = (maxTogo, minGap, second) => {
+    let layer = spots.map(s => (s.togo && !maxTogo ? null : { cost: cost(NUT_SLOTS[0], s) + wait(0, s.min), togo: s.togo ? 1 : 0, path: [s] })).map(x => (x ? [x] : []));
+    for (let i = 1; i < NUT_SLOTS.length; i++) {
+      layer = spots.map((s, k) => {
+        const best = {}, own = cost(NUT_SLOTS[i], s);
+        for (let j = 0; j < k; j++) {
+          const gap = s.min - spots[j].min;
+          if (gap < minGap) break;
+          layer[j].forEach(p => {
+            const n = p.togo + (s.togo ? 1 : 0);
+            if (n > maxTogo) return;
+            const c = p.cost + own + (s.togo && p.togo ? second : 0) + wait(spots[j].min, s.min) + (gap < 165 ? 165 - gap : gap > 330 ? (gap - 330) * 0.5 : 0);
+            if (!best[n] || c < best[n].cost) best[n] = { cost: c, togo: n, path: [...p.path, s] };
+          });
+        }
+        return Object.values(best);
+      });
+    }
+    const all = layer.flat().map(p => ({ ...p, cost: p.cost + (main.some(x => x.end > p.path[3].min && x.end < 21 * 60 + 30) ? 140 : 0) }));
+    return all.sort((a, b) => a.cost - b.cost)[0] || null;
+  };
+  const second = work.some(b => b.to - b.from >= 450) || blocks.some(b => b.kind === "way" && b.to >= 21 * 60 + 30) ? 0 : 60;      // langer Tag oder spaet zu Hause: ruhig beides mitnehmen
+  const hit = solve(raceStart != null ? 3 : work.length ? 2 : 0, 120, second) || solve(4, 120, 0) || solve(4, 75, 0);
+  return hit ? hit.path : NUT_SLOTS.map(s => ({ min: s.min, togo: false }));
+}
+
+/** Essen und Trinken waehrend langer Laeufe (docs/TRAININGSREGELN.md: 30–60 g Kohlenhydrate und 300–600 ml je Stunde): {title, rows: [{label, text, carbs}], carbs, note} oder null */
+const NUT_FUEL = {
+  gel: { text: "1 Gel + 300 ml Sportgetränk", carbs: 40 },
+  banana: { text: "1 Banane + 300 ml Sportgetränk", carbs: 45 },
+  rice: { text: "3 Reiswaffeln + 500 ml Sportgetränk", carbs: 50 },
+  more: { text: "1 Gel + 500 ml Sportgetränk", carbs: 52 },
+  half: { text: "1 Gel + etwas Wasser", carbs: 22 },
+};
+function nutFuel(units, race = false) {
+  const run = (units || []).find(u => u.type === "lauf" && u.status !== "skipped" && (Number(u.plannedDurationMin) >= 75 || /Backyard|Wettkampf|Simulation/i.test(u.name || "")));
+  if (!run && !race) return null;
+  const isRace = race || /Wettkampf/i.test(run.name || "");
+  if (isRace || /Backyard|Simulation/i.test(run.name || "")) {
+    const m = run && /(\d+) Runden/.exec(`${run.detail || ""} ${run.title || ""}`), laps = isRace ? null : m ? Number(m[1]) : Math.max(2, Math.round(Number(run.plannedDurationMin) / 60));
+    const order = ["gel", "banana", "rice"], eat = laps ? laps - 1 : 0;
+    const label = (i) => { const n = laps ? Array.from({ length: eat }, (_, k) => k + 1).filter(k => (k - 1) % 3 === i) : [i + 1, i + 4, i + 7]; return n.length ? `Nach Runde ${n.join(", ")}${laps ? "" : " …"}` : null; };
+    const rows = order.map((k, i) => ({ label: label(i), ...NUT_FUEL[k] })).filter(r => r.label);
+    let carbs = 0;
+    for (let k = 0; k < eat; k++) carbs += NUT_FUEL[order[k % 3]].carbs;
+    return { unit: run || null, race: isRace, title: "In jeder Pause", rows, carbs, note: `${isRace ? "Nur essen, was du kennst. " : "Üben wie am Renntag. "}Koffein erst in den späten Runden.` };
+  }
+  const mins = Number(run.plannedDurationMin), rows = [];
+  for (let h = 1; (h - 1) * 60 < mins; h++) {
+    const left = mins - (h - 1) * 60, f = left >= 45 ? (h >= 3 ? NUT_FUEL.more : NUT_FUEL.gel) : left >= 25 ? NUT_FUEL.half : null;
+    if (f) rows.push({ label: `${h}. Stunde`, ...f });
+  }
+  return { unit: run, race: false, title: "Beim Lauf", rows, carbs: rows.reduce((s, r) => s + r.carbs, 0), note: "Alle 20 bis 30 Minuten ein bisschen. So lernt dein Magen für den Backyard." };
+}
+
+/** Vier Mahlzeiten eines Tages mit Uhrzeit, Gramm und Hinweis */
+function nutSlots(day, sessions, c, raceStart = null) {
+  const times = nutMealTimes(day, sessions, raceStart), main = sessions.filter(s => s.main).concat(raceStart == null ? [] : { race: true, start: raceStart, end: 24 * 60, hard: true }), big = c.load === "hart" || c.load === "sehr hart" || c.trainMin >= 60;
+  const slots = NUT_SLOTS.map((s, i) => {
+    const { min, it } = times[i], togo = times[i].togo && !isOnlineEvent(it), next = times[i + 1], prev = times[i - 1];
+    const pre = main.find(x => !x.fasted && x.start > min && x.start - min <= 210 && !(next && next.min < x.start)), post = [...main].reverse().find(x => x.end <= min && min - x.end <= 135 && !(prev && prev.min >= x.end));
+    const tag = pre && (!post || pre.hard) ? "pre" : post ? "post" : pre ? "pre" : null;
+    return { ...s, min, time: minToHm(min), togo, it, tag, session: tag === "pre" ? pre : tag === "post" ? post : null };
   });
   const wC = [0.25, 0.3, 0.2, 0.25], wP = [0.25, 0.25, 0.25, 0.25], wF = [0.25, 0.3, 0.15, 0.3];
   slots.forEach((s, i) => {
     if (s.tag === "pre") { wC[i] += big ? 0.1 : 0.05; wF[i] *= 0.35; wP[i] *= 0.8; }
     if (s.tag === "post") { wC[i] += big ? 0.06 : 0.03; wP[i] *= 1.15; }
   });
-  const norm = (w) => { const t = w.reduce((a, b) => a + b, 0); return w.map(x => x / t); };
-  const nC = norm(wC), nP = norm(wP), nF = norm(wF);
-  return slots.map((s, i) => ({
-    ...s,
-    carbs: Math.round(c.carbs * nC[i]), protein: Math.round(c.protein * nP[i]), fat: Math.round(c.fat * nF[i]),
-    note: s.tag === "pre"
-      ? `Vor der Einheit (${s.session.name} um ${nutFmtHm(s.session.start)}): viel Kohlenhydrate, wenig Fett und Ballaststoffe, damit der Magen ruhig bleibt.`
-      : s.tag === "post"
-        ? `Nach der Einheit (${s.session.name} bis ${nutFmtHm(s.session.end)}): Kohlenhydrate und Eiweiß, möglichst in den ersten 1–2 Stunden.`
-        : "",
-  }));
+  const split = (total, w) => { const t = w.reduce((a, b) => a + b, 0), out = w.map(x => Math.round(total * x / t)); out[1] += total - out.reduce((a, b) => a + b, 0); return out; };      // die Summe stimmt genau
+  const nC = split(c.carbs - c.fuelCarbs, wC), nP = split(c.protein, wP), nF = split(c.fat, wF);
+  return slots.map((s, i) => ({ ...s, carbs: nC[i], protein: nP[i], fat: nF[i], hint: nutSlotHint(s) }));
 }
 
-/** Menge der Zutaten so skalieren, dass Kohlenhydrate und Eiweiß zum Slot passen. */
-function nutScaleMeal(meal, slot) {
+function nutSlotHint(s) {
+  const x = s.session, out = [];
+  if (s.it && !s.togo) out.push("Dein Termin ist online: Iss kurz in der Pause.");
+  if (s.togo) out.push(s.it && s.it.kind === "arbeit" ? "Während der Schicht: zu Hause vorbereiten und mitnehmen." : "Unterwegs: zu Hause vorbereiten und mitnehmen.");
+  if (s.tag === "pre") out.push(x.race ? `Vor dem Start um ${minToHm(x.start)}: viel Kohlenhydrate, wenig Fett und Rohkost. Nur, was du kennst.` : x.hard ? `Vor „${x.name}“ um ${minToHm(x.start)}: viel Kohlenhydrate, wenig Fett und Rohkost.` : `Vor „${x.name}“ um ${minToHm(x.start)}: leicht und normal essen.`);
+  else if (s.tag === "post") out.push(`${x.fasted ? "Vorher reicht Wasser oder Kaffee. " : ""}Nach „${x.name}“ (bis ${minToHm(x.end)}): Eiweiß und Kohlenhydrate.`);
+  return out.join(" ");
+}
+
+/* ---------- Beispiele mit angepassten Mengen ---------- */
+
+const NUT_SIDES = {                    // Beilagen, wenn die normale Portion nicht reicht (keine Riesen-Teller)
+  breakfast: ["juice", "banana", "bun"], lunch: ["juice", "banana", "bread"], dinner: ["bread", "juice", "banana"],
+  snackPre: ["juice", "banana", "ricecake"], snackPost: ["banana", "juice", "bun"], snackGeneral: ["banana", "juice", "bread"],
+};
+const NUT_SIDE_G = { juice: 300, banana: 120, bun: 60, bread: 80, ricecake: 40 };
+
+/** Mengen so anpassen, dass Kohlenhydrate, Eiweiss und Fett zur Mahlzeit passen; was fehlt, kommt als Beilage dazu. */
+function nutScaleMeal(meal, slot, kind) {
   let items = meal.items.map(([key, g]) => ({ key, food: NUT_FOODS[key], g }));
-  const kind = (it) => (it.food.c >= 15 ? "carb" : (it.food.p >= 15 && it.food.c < 6 ? "prot" : "fix"));
-  const sum = (arr, k) => arr.reduce((s, it) => s + it.food[k] * it.g / 100, 0);
-  const cBase = sum(items, "c");
-  const cCarbItems = sum(items.filter(it => kind(it) === "carb"), "c");
-  const fc = Math.max(0.5, Math.min(1.6, (slot.carbs - (cBase - cCarbItems)) / Math.max(cCarbItems, 1)));
-  items = items.map(it => (kind(it) === "carb" ? { ...it, g: it.g * fc } : it));
-  const pBase = sum(items, "p");
-  const pProtItems = sum(items.filter(it => kind(it) === "prot"), "p");
-  const fp = Math.max(0.5, Math.min(2.2, (slot.protein - (pBase - pProtItems)) / Math.max(pProtItems, 1)));
-  items = items.map(it => (kind(it) === "prot" ? { ...it, g: it.g * fp } : it));
-  items = items.map(it => {
-    if (it.food.piece) { const n = Math.max(1, Math.round(it.g / it.food.piece)); return { ...it, g: n * it.food.piece, pieces: n }; }
-    return { ...it, g: Math.max(5, nutRound(it.g, 5)) };
+  const type = (it) => (it.food.f >= 40 ? "fat" : it.food.c >= 15 ? "carb" : it.food.p >= 10 && it.food.c < 6 ? "prot" : "fix");
+  const sum = (k, t) => items.reduce((s, it) => s + (!t || type(it) === t ? it.food[k] * it.g / 100 : 0), 0);
+  const scale = (t, k, goal, lo, hi) => {
+    const own = sum(k, t);
+    if (own <= 0) return;
+    const f = clamp((goal - (sum(k) - own)) / own, lo, hi);
+    items = items.map(it => (type(it) === t ? { ...it, g: it.g * f } : it));
+  };
+  const snap = (it) => {
+    if (!it.food.piece) return { ...it, g: Math.max(5, nutRound(it.g, it.g >= 100 ? 10 : 5)) };
+    const n = Math.max(1, Math.round(it.g / it.food.piece));
+    return { ...it, g: n * it.food.piece, pieces: n };
+  };
+  const add = (key, g) => {
+    const old = items.find(it => it.key === key);
+    if (old) old.g += g; else items.push({ key, food: NUT_FOODS[key], g });
+    items = items.map(snap);
+  };
+  scale("carb", "c", slot.carbs, 0.4, 1.7);
+  scale("prot", "p", slot.protein, 0.4, 1.8);
+  items = items.map(snap);
+  if (slot.protein - sum("p") >= 8) add("skyr", Math.min(250, nutRound((slot.protein - sum("p")) / 0.11, 50)));
+  NUT_SIDES[kind].forEach(key => {
+    const miss = slot.carbs - sum("c"), food = NUT_FOODS[key], per = food.c / 100, full = NUT_SIDE_G[key];
+    if (miss < 12) return;
+    const g = food.piece ? Math.min(2, Math.round(miss / (per * food.piece))) * food.piece : Math.min(full, nutRound(miss / per, food.ml ? 100 : 20));
+    if (g > 0) add(key, g);
   });
-  const c = Math.round(sum(items, "c")), p = Math.round(sum(items, "p")), f = Math.round(sum(items, "f"));
+  scale("fat", "f", slot.fat, 0.2, 2.5);
+  items = items.map(snap);
+  const fatMiss = slot.fat - sum("f");
+  if (fatMiss >= 6) { if (kind === "lunch" || kind === "dinner") add("oil", Math.min(20, nutRound(fatMiss, 5))); else add("walnuts", Math.min(40, nutRound(fatMiss / 0.65, 5))); }
+  const c = Math.round(sum("c")), p = Math.round(sum("p")), f = Math.round(sum("f"));
   return { name: meal.name, items, c, p, f, kcal: Math.round((c * 4 + p * 4 + f * 9) / 10) * 10 };
 }
+const nutItemText = (it) => (it.pieces ? `${it.pieces} ${it.pieces === 1 ? it.food.one : it.food.many}` : `${fmtNum(it.g, 0)} ${it.food.ml ? "ml" : "g"} ${it.food.name}`);
 
 function nutExampleKey(slot) {
   if (slot.key === "snack") return slot.tag === "pre" ? "snackPre" : slot.tag === "post" ? "snackPost" : "snackGeneral";
   return slot.key;
 }
-
-function nutSlotsCardHtml(slots, c) {
-  const anyTag = slots.some(s => s.tag);
-  return `
-      <div class="card">
-        <div class="card-head"><span class="card-title">Verteilung über den Tag</span><span class="card-note">Gramm je Mahlzeit, grob</span></div>
-        <div class="nut-meals">
-          ${slots.map(s => `
-            <div class="nut-meal">
-              <div class="nut-meal-name">${escapeHtml(s.name)} <span class="card-note">ca. ${s.time} Uhr</span>${s.tag === "pre" ? ' <span class="nut-tag nut-tag-pre">vor der Einheit</span>' : s.tag === "post" ? ' <span class="nut-tag nut-tag-post">nach der Einheit</span>' : ""}</div>
-              <div class="nut-meal-vals"><span><b>${s.carbs}</b> g Kohlenhydrate</span><span><b>${s.protein}</b> g Eiweiß</span><span><b>${s.fat}</b> g Fett</span></div>
-              ${s.note ? `<div class="card-note" style="margin-top:6px;">${escapeHtml(s.note)}</div>` : ""}
-            </div>`).join("")}
-        </div>
-        <div class="card-note" style="margin-top:10px;">${anyTag
-          ? "Die Mahlzeiten richten sich nach den Uhrzeiten deiner Einheiten: Vor einer Einheit mehr Kohlenhydrate und wenig Fett, danach Eiweiß dazu."
-          : "Heute keine Einheit mit Uhrzeit, deshalb gleichmäßig verteilt."}
-          Kohlenhydrate, die du während des Trainings isst (Gel, Riegel, Getränk), zählen mit.</div>
-      </div>`;
-}
-
-function nutExamplesCardHtml(slots, dateIso) {
-  const dayIdx = Math.floor(new Date((dateIso || "2026-12-01") + "T12:00:00").getTime() / 86400000);
-  const sections = slots.map((s, si) => {
-    const key = nutExampleKey(s);
-    const list = NUT_EXAMPLES[key] || [];
-    const picks = list.length <= 2 ? list : [list[(dayIdx * 2 + si) % list.length], list[(dayIdx * 2 + si + 1) % list.length]];     // wechselt jeden Tag
-    const meals = picks.map(m => nutScaleMeal(m, s));
-    return `
-      <div class="nut-ex-slot">
-        <div class="nut-meal-name">${escapeHtml(s.name)} <b>ca. ${s.time} Uhr</b> <span class="card-note">Ziel ca. ${s.carbs} g Kohlenhydrate · ${s.protein} g Eiweiß · ${s.fat} g Fett</span>${s.tag === "pre" ? ' <span class="nut-tag nut-tag-pre">vor der Einheit</span>' : s.tag === "post" ? ' <span class="nut-tag nut-tag-post">nach der Einheit</span>' : ""}</div>
-        <div class="nut-ex-grid">
-          ${meals.map(m => `
-            <div class="nut-ex">
-              <div class="nut-ex-title">${escapeHtml(m.name)}</div>
-              <ul class="nut-ex-items">${m.items.map(it => `<li>${it.pieces ? `${it.pieces} ${it.pieces === 1 ? it.food.one : it.food.many}` : `${it.g} g ${escapeHtml(it.food.name)}`}</li>`).join("")}</ul>
-              <div class="nut-ex-sum"><b>${m.c}</b> g KH · <b>${m.p}</b> g Eiweiß · <b>${m.f}</b> g Fett · ${m.kcal} kcal</div>
-              ${m.c < s.carbs * 0.85 ? `<div class="card-note" style="margin-top:4px; color:var(--amber);">Es fehlen noch ca. ${s.carbs - m.c} g Kohlenhydrate: ergänze zum Beispiel eine Banane, Honig oder ein Sportgetränk.</div>` : ""}
-            </div>`).join("")}
-        </div>
-      </div>`;
-  }).join("");
-  return `
-      <div class="card">
-        <div class="card-head"><span class="card-title">Beispiel-Mahlzeiten</span><span class="card-note">Mengen passen sich dem Ziel von heute an</span></div>
-        <div class="stack" style="gap:16px;">${sections}</div>
-        <div class="card-note" style="margin-top:12px;">Das sind nur Beispiele. Tausche Zutaten frei aus, solange Kohlenhydrate und Eiweiß ungefähr stimmen. Fett ergänzt du mit dem Fett-Helfer.</div>
-      </div>`;
-}
-
-function nutHelperCardHtml(title, note, foods, unitLabel, goalText) {
-  return `
-      <div class="card">
-        <div class="card-head"><span class="card-title">${escapeHtml(title)}</span><span class="card-note">${escapeHtml(goalText)}</span></div>
-        <div class="card-note" style="margin-bottom:10px;">${escapeHtml(note)}</div>
-        <div class="nut-fats">
-          ${foods.map(f => `
-            <div class="nut-fat">
-              <div><b>${escapeHtml(f.name)}</b><div class="card-note">${escapeHtml(f.portion)} · ${f.kcal} kcal</div></div>
-              <span class="nut-fat-g" style="color:${unitLabel.color};">${f.g} g</span>
-            </div>`).join("")}
-        </div>
-      </div>`;
+/** Zwei Beispiele, die jeden Tag wechseln */
+function nutExamples(slot, dateIso) {
+  const kind = nutExampleKey(slot), all = NUT_EXAMPLES[kind], fits = slot.togo ? all.filter(m => m.togo) : all, list = fits.length ? fits : all;
+  const n = Math.abs(daysBetweenIso("2026-12-01", dateIso)) * 2 + NUT_SLOTS.findIndex(s => s.key === slot.key);
+  return [...new Set([list[n % list.length], list[(n + 1) % list.length]])].map(m => nutScaleMeal(m, slot, kind));
 }

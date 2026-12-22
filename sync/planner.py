@@ -243,6 +243,17 @@ DEFAULT_LIBRARY = {
 }
 
 BIKE_TYPES = ["cycling", "indoor_cycling", "virtual_ride"]
+BIKE_KMH = 27.5          # Schaetzwert: geplante Rad-Minuten -> Rad-km fuer das Wochenziel
+JOG_KM = 3.3             # "Lockeres Auslaufen" vor dem Wettkampf: ca. 20 min in Zone 2
+
+# Einheit -> Schluessel der Uebungsbibliothek. Gleich wie UNIT_LIB_KEY in js/units.js: nur diese Listen kann sich die Seite selbst holen,
+# alle anderen (und jede abweichende Liste) muessen in der schlanken Wochenfassung mitkommen (siehe compact_week).
+UNIT_LIB_KEY = {
+    "Push": "push", "Pull": "pull", "Schweres Beintraining": "heavyLegsHybrid", "Core (zu Hause)": "core", "Core (Studio)": "coreGym",
+    "Bein-Stabi": "legStabi", "Bein-Supersätze": "legSupersets", "Arme/Schultern": "armShoulders",
+    "Bein-Ausdauer-Tag": "legEndurance", "Schulter/Arme": "armsHybrid", "Oberkörper-EMOM": "upperEmom1", "Core": "coreHybrid",
+    "Ergo-Blöcke (Rudern/SkiErg)": "ergoBlocks", "Mobility Beine (12 min)": "mobilityLegs", "Plyometrie": "plyoHybrid",
+}
 
 # Verletzung / Beschwerden: was fuer den Tag wegfaellt. run = betrifft das Laufen (dann auch
 # sanfter Wiedereinstieg und Fortschrittspause danach), auto_days = laeuft von selbst aus.
@@ -391,7 +402,19 @@ def normalize_inputs(raw: dict | None) -> dict:
     if inj.get("from"):
         injury = {"area": inj.get("area") if inj.get("area") in INJURY else "sonstiges", "from": inj["from"], "to": inj.get("to")}
 
+    if injury["to"] and injury["to"] < injury["from"]:
+        injury = {"area": None, "from": None, "to": None}       # Ende vor dem Anfang: am selben Tag wieder zurueckgenommen
+
     sick = raw.get("sick") or {}
+    if sick.get("from") and sick.get("to") and sick["to"] < sick["from"]:
+        sick = {}
+    history = []
+    for s in raw.get("sickHistory") or []:
+        try:
+            if parse_date(s["from"]) <= parse_date(s["to"]):
+                history.append({"from": s["from"][:10], "to": s["to"][:10]})
+        except Exception:
+            continue
     prog = raw.get("progression") or {}
     return {
         "settings": settings,
@@ -399,13 +422,24 @@ def normalize_inputs(raw: dict | None) -> dict:
         "events": events,
         "dayStatus": day_status,
         "sick": {"from": sick.get("from"), "to": sick.get("to")},
+        "sickHistory": history,                                  # fruehere Krankheiten: ihre Tage bleiben Krankheitstage, der Aufbau rechnet nur mit "sick"
         "injury": injury,
         "progression": {"offsetWeeks": int(prog.get("offsetWeeks") or 0)},
         "library": merge_library(raw.get("library")),
         "deload": raw.get("deload") or {},
         "metrics": raw.get("metrics") or {},
         "runOverrides": run_over,
+        "longCapSet": bool((raw.get("settings") or {}).get("longRunMaxKm")),      # Obergrenze selbst eingetragen: gilt auch fuer fest vereinbarte Wochen
     }
+
+
+def in_ranges(ds: str, ranges) -> bool:
+    return any(r["from"] <= ds <= r["to"] for r in ranges)
+
+
+def rest_dates(inputs: dict) -> set:
+    """Tage ohne Training auf Wunsch: Einstellung restDays oder ein ganztaegiger Termin der Art "frei"."""
+    return set(inputs["settings"].get("restDays") or []) | {e["date"] for e in inputs["events"] if e["kind"] == "frei" and not e["start"]}
 
 
 def merge_library(user_lib: dict | None, template_lib: dict | None = None) -> dict:
@@ -433,9 +467,13 @@ class DayCtx:
         self.busy: list[list[int]] = []
         self.agenda: list[dict] = []
         self.depart: int | None = None
+        self.leave: int | None = None      # Abfahrt fuer die Anzeige: zur Schicht, sonst zum ersten Termin mit Fahrzeit
+        self.leave_travel = 0              # Fahrzeit je Strecke dazu
         self.return_: int | None = None
         self.focus_prefix = ""
         self.sick_return_level = None   # None | "rest" | "easy" | float Faktor
+        self.sick_guess = False
+        self.back_from = "Krankheit"    # wonach der Wiedereinstieg ist (Krankheit | Verletzung)
         self.no_run = self.no_hard = self.no_legs = self.no_core = self.no_pull = self.bike_easy = self.no_gym = False
         self.rest = False           # Ruhetag auf Wunsch (wird im Planer wie ein trainingsfreier Tag behandelt)
         self.injury_label = None
@@ -499,15 +537,24 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
     # ohne Enddatum: laufrelevante Beschwerden gelten rollierend 7 Tage ab heute (jeder Sync verlaengert), sonst 2 Tage
     inj_until = inj_to or ((max(today, inj_from) + timedelta(days=7 if inj_spec['run'] else 2)) if inj_from else None)
     ret_to, ret_len = recovery_info(inputs)
+    sick_end = inputs["sick"].get("to") or inputs["sick"].get("_proj_to")
+    back_from = "Krankheit" if ret_to is None or (inputs["sick"].get("from") and sick_end and parse_date(sick_end) == ret_to) else "Verletzung"
 
     load_dates = {ev["date"] for ev in inputs["events"] if ev.get("load") == "hard"}
     forced_run_dates = set((st.get("runKmDay") or {}).keys()) | set(st.get("runForceDays") or [])
     no_gym_dates = set(st.get("noGymDays") or [])
 
+    free_wish = rest_dates(inputs)
+
     ctxs = []
     for i in range(7):
         d = monday + timedelta(days=i)
         ctx = DayCtx(d)
+
+        def leaves(at, minutes):
+            if minutes and (ctx.leave is None or at < ctx.leave):
+                ctx.leave, ctx.leave_travel = at, minutes
+        ctx.back_from = back_from
         ds = iso(d)
         if ds in load_dates:
             ctx.no_hard = ctx.no_legs = ctx.no_core = ctx.no_gym = True
@@ -526,6 +573,7 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
             ctx.shift_start = s if ctx.shift_start is None else min(ctx.shift_start, s)
             ctx.shift_end = e if ctx.shift_end is None else max(ctx.shift_end, e)
             ctx.travel = travel_default
+            leaves(depart, travel_default)
             if ctx.depart is None or depart < ctx.depart:
                 ctx.depart = depart
             if ctx.return_ is None or ret > ctx.return_:
@@ -536,7 +584,7 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
 
         day_events = [ev for ev in inputs["events"] if ev["date"] == ds]
         for ev in day_events:
-            kind = ev["kind"] if ev["kind"] in ("schule", "termin", "sonstiges") else "termin"
+            kind = ev["kind"] if ev["kind"] in ("schule", "termin", "sonstiges") or (ev["kind"] == "frei" and not ev["start"]) else "termin"
             if ev["start"]:
                 s = hm_to_min(ev["start"])
                 e = hm_to_min(ev["end"]) if ev["end"] else s + 60
@@ -547,6 +595,8 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                 ctx.busy.append([s - pre, e + tr])
                 if kind == "schule" and ctx.kind != "work":
                     ctx.kind = "school"
+                if ctx.shift_start is None:
+                    leaves(s - pre, tr)
                 if ctx.depart is None or s - pre < ctx.depart:
                     ctx.depart = s - pre
                 if ctx.return_ is None or e + tr > ctx.return_:
@@ -577,6 +627,7 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                 ctx.depart = s - travel_default - depart_buf if ctx.depart is None else min(ctx.depart, s - travel_default - depart_buf)
                 ctx.return_ = e + travel_default if ctx.return_ is None else max(ctx.return_, e + travel_default)
                 ctx.kind = "school"
+                leaves(s - travel_default - depart_buf, travel_default)
                 ctx.agenda.append({"kind": "schule", "title": "Uni/Schule (Zeit offen)", "start": None, "end": None, "note": "ca. 9–16 Uhr angenommen"})
                 ctx.focus_prefix += "Uni/Schule (ca. 9–16 Uhr) · "
             elif k == "urlaub":
@@ -592,17 +643,20 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                 is_sick = sick_from <= d <= sick_to
             else:
                 is_sick = sick_from <= d <= ongoing_until
-        if is_sick:
+        ctx.sick_guess = bool(ongoing_until) and max(today, sick_from) < d <= ongoing_until + timedelta(days=3)      # noch krank gemeldet: die naechsten Trainingstage sind nur geschaetzt
+        if is_sick or in_ranges(ds, inputs["sickHistory"]):
+            is_sick = True
             ctx.kind = "krank"
             # Sport-Termine (load hard, z. B. Athletics/Teamtraining) fallen aus, solange er krank ist
             hard_titles = {ev["title"] for ev in day_events if ev.get("load") == "hard"}
             if hard_titles:
                 ctx.agenda = [a for a in ctx.agenda if not (a.get("kind") == "termin" and a.get("title") in hard_titles)]
             ctx.agenda.append({"kind": "krank", "title": "Krank", "start": None, "end": None})
-        elif ds in (st.get("restDays") or []) or (st.get("hybridFrom") and ds >= st["hybridFrom"] and d.weekday() in (st.get("restWeekdays") or [])):
+        elif ds in free_wish or (st.get("hybridFrom") and ds >= st["hybridFrom"] and d.weekday() in (st.get("restWeekdays") or [])):
             ctx.kind = "krank"                      # fuer den Planer: kein Training; angezeigt wird es als Ruhetag
             ctx.rest = True
-            ctx.agenda.append({"kind": "frei", "title": "Ruhetag", "start": None, "end": None})
+            if not any(a["kind"] == "frei" for a in ctx.agenda):         # ein eigener Termin "frei" behaelt seinen Titel
+                ctx.agenda.append({"kind": "frei", "title": "Ruhetag", "start": None, "end": None})
 
         # Verletzung / Beschwerden
         if inj_from and inj_from <= d <= inj_until and not is_sick:
@@ -618,6 +672,8 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
             hint = {"knie": "kein Lauf, nur lockeres Rad (wenn schmerzfrei)", "fuss": "kein Lauf, nur lockeres Rad (wenn schmerzfrei)",
                     "wade": "kein Lauf, nur lockeres Rad (wenn schmerzfrei)", "muskelkater": "keine harten Einheiten, kein Beintraining",
                     "ruecken": "kein Beintraining, kein Core"}.get(inj["area"], "keine harten Einheiten, kein Beintraining")
+            if inj.get("to") and d == inj_to:
+                hint = "heute noch schonen, ab morgen wieder Training"
             ctx.agenda.append({"kind": "verletzung", "title": f"Verletzung: {ctx.injury_label}", "start": None, "end": None, "note": hint})
             ctx.focus_prefix += f"{ctx.injury_label}-Beschwerden ({hint}) · "
 
@@ -671,9 +727,14 @@ def shorten(text: str, limit: int = 26) -> str:
     return cut.rstrip(" ,(-") + "…"
 
 
+def after_breakfast(start) -> str:
+    return ", nach dem Frühstück" if start is not None and start < 11 * 60 else ""
+
+
 def fmt_travel(minutes: int) -> str:
-    h = minutes / 60
-    return f"{h:.0f} h" if minutes % 60 == 0 else f"{h:.2f}".rstrip("0").rstrip(".") + " h"
+    """Fahrzeit lesbar: 75 -> "1 h 15 min"."""
+    h, m = divmod(int(round(minutes)), 60)
+    return " ".join(([f"{h} h"] if h else []) + ([f"{m} min"] if m or not h else []))
 
 
 # ----------------------------------------------------------------------------
@@ -822,7 +883,9 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
     if recovery and phase == "aufbau":
         phase = "recovery"
     deload = inputs["deload"].get(iso(monday))
-    if deload and (deload is True or deload.get("active")):
+    deload = (bool(deload) and (deload is True or bool(deload.get("active")))          # Rueckmeldung "Beine schwer" - nie in der Wettkampfwoche
+              and phase != "wettkampf" and b_week != 1 and not _race_event(monday, inputs))
+    if deload:
         base_factor *= 0.85
 
     factor = base_factor * taper_factor * (0.7 if phase == "recovery" else 1.0)
@@ -866,10 +929,20 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
     z2_km = max(4.0, half(z2_km * scale * (0.85 if phase == "recovery" else 1.0) * min(1.0, taper_factor + 0.1)))
     long_km = max(6.0, half(long_km * factor * scale))
     manual = inputs["runOverrides"].get(iso(monday)) or {}
+    adjust = scale * (0.85 if deload else 1.0)            # Umfang-Regler und "Beine schwer" gelten auch fuer fest vereinbarte Kilometer
+
+    def fixed_km(v, floor, cap=None):
+        km = v
+        if adjust != 1.0:
+            km = max(min(floor, v), min(v * adjust, max(long_cap, v)))
+        return half(min(km, cap) if cap else km)
+    own_cap = long_cap if inputs.get("longCapSet") else None
     if "longKm" in manual:
-        long_km = half(manual["longKm"])
+        long_km = fixed_km(manual["longKm"], 6.0, own_cap)
     if "z2Km" in manual:
-        z2_km = half(manual["z2Km"])
+        z2_km = fixed_km(manual["z2Km"], 4.0)
+    elif deload:
+        z2_km = max(4.0, half(z2_km * 0.85))
     long_ride = max(60, int(round(long_ride * factor / 5) * 5))
     reps = max(3, int(round(reps * (0.7 if phase == "recovery" else 1.0) * min(1.0, taper_factor + 0.1))))
     thr_min = int(round(thr_min * (0.7 if phase == "recovery" else 1.0) * min(1.0, taper_factor + 0.1)))
@@ -897,14 +970,17 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
             thr_min = int(manual["thrMin"]) if int(manual["thrMin"]) >= 8 else 0
         if "bikeMin" in manual:
             bike_min = max(20, min(120, int(manual["bikeMin"])))
-        b2b_km = float(manual.get("b2bKm") or 0)
+        b2b_km = fixed_km(float(manual.get("b2bKm") or 0), 6.0, own_cap) if manual.get("b2bKm") else 0.0
+    if deload:
+        reps = max(3, int(round(reps * 0.85))) if reps >= 3 else reps
+        thr_min = max(8, int(round(thr_min * 0.85))) if thr_min else 0
     hill = bool(manual.get("hill")) and reps >= 3
     easy_min = float(manual.get("easyMin") or 0)
     outdoor = bool(manual.get("outdoor"))
     ergo_light = bool(manual.get("ergoLight"))
 
     return {
-        "p": p, "step": s, "phase": phase, "recovery": phase == "recovery",
+        "p": p, "step": s, "phase": phase, "recovery": phase == "recovery", "deload": deload,
         "factor": round(factor, 3), "z2Km": z2_km, "longKm": long_km, "longRideMin": long_ride,
         "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km, "hill": hill, "easyMin": easy_min, "outdoor": outdoor, "ergoLight": ergo_light,
         "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2),
@@ -929,6 +1005,11 @@ def hint_bike():
 
 def exercises_for(lib, key):
     return copy.deepcopy((lib.get(key) or {}).get("exercises") or [])
+
+
+def bike_km(minutes: float) -> float:
+    """Geschaetzte Rad-km einer Einheit (plannedKm) - nur fuer echtes Radfahren, nie fuer Ergo/Rudern/SkiErg."""
+    return round(minutes / 60 * BIKE_KMH, 1)
 
 
 def run_minutes(km: float) -> int:
@@ -1264,8 +1345,8 @@ class Planner:
             if easy_only[i]:
                 start = self.slot_fasted(ctx, 30) or self.slot_bike_pm(ctx, 30)
                 commit(i, mk_unit("Rad Zone 1 (locker)", "rad", "pflicht",
-                                  f"30 min, ganz entspannt – Wiedereinstieg nach der Krankheit{tsuf(start)}", 30,
-                                  matchHint=hint_bike()), start, 30)
+                                  f"30 min, ganz entspannt – Wiedereinstieg nach der {ctx.back_from}{tsuf(start)}", 30,
+                                  plannedKm=bike_km(30), matchHint=hint_bike()), start, 30)
                 continue
 
             r = roles[i]
@@ -1277,15 +1358,15 @@ class Planner:
                 dur_txt = (f"{h} h" + (f" {mm} min" if mm else "")) if h else f"{mm} min"
                 commit(i, mk_unit("Langes Rad Zone 2", "rad", "pflicht",
                                   f"{self.tg['z2Watt']} W · {dur_txt}{tsuf(start)}, mit Frühstück/Verpflegung", dur,
-                                  keySession=True, matchHint=hint_bike()), start, dur)
+                                  keySession=True, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             # --- langer Lauf ---
             if "long_run" in r:
                 km = long_km if lvl >= 1 else max(6.0, round(long_km * lvl * 2) / 2)
                 dur = run_minutes(km) + 10
                 start = self.slot_long(ctx, dur)
                 commit(i, mk_unit("Langer Lauf", "lauf", "pflicht",
-                                  f"{fmt_km(km)} km · Zone 2 (130–140 bpm){tsuf(start)}, nach dem Frühstück", run_minutes(km),
-                                  keySession=True,
+                                  f"{fmt_km(km)} km · Zone 2 (130–140 bpm){tsuf(start)}{after_breakfast(start)}", run_minutes(km),
+                                  keySession=True, plannedKm=km,
                                   matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(4, round(km * 0.8)))}), start, dur)
             # --- taegliches Rad (nicht am Langlauf-/Langrad-Tag) ---
             if "threshold" in r:
@@ -1297,14 +1378,14 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
                                   f"({int(round(self.tg['thrLo'] / self.tg['ftpW'] * 100))}–100 % deiner FTP von {self.tg['ftpW']} W"
                                   + (f", HF ca. {self.tg['thrHr'][0]}–{self.tg['thrHr'][1]} bpm" if self.tg["thrHr"] else "")
                                   + f", „kontrolliert unbequem“) · 5 min locker dazwischen · 10 min ausrollen{tsuf(start)}, nicht nüchtern",
-                                  dur, keySession=True, matchHint=hint_bike()), start, dur)
+                                  dur, keySession=True, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             if "long_ride" not in r and "long_run" not in r and "threshold" not in r:
                 if "rest" in r:
                     dur = 45 if ctx.kind == "free" else 30
                     start = self.slot_fasted(ctx, dur) or self.slot_bike_pm(ctx, dur)
                     fasted = start is not None and start < 11 * 60
                     commit(i, mk_unit("Rad Zone 1 (locker)", "rad", "ergaenzung",
-                                      f"{dur} min, ganz entspannt{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
+                                      f"{dur} min, ganz entspannt{tsuf(start, fasted)}", dur, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
                 else:
                     dur = params["bikeMin"] if lvl >= 0.7 else min(45, params["bikeMin"])
                     start = self.slot_fasted(ctx, dur)
@@ -1315,7 +1396,7 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
                         hr_cap = (self.st.get("bikeHrCap") or {}).get(iso(ctx.date))
                         load_txt = f"Puls max. {hr_cap}, Watt egal" if hr_cap else f"{self.tg['z2Watt']} W"
                         commit(i, mk_unit("Rad Zone 2", "rad", "pflicht",
-                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
+                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             # --- Intervalle ---
             if "intervals" in r:
                 rp = reps if lvl >= 0.85 else max(3, reps - 1)
@@ -1325,7 +1406,7 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
                 commit(i, mk_unit("VO2max-Intervalle", "lauf", "pflicht",
                                   f"{rp}×{vm} min ALL OUT" + (f" · {vo2_pace_text(self.tg, vm)}" if vo2_pace_text(self.tg, vm) else " (deutlich schneller als dein Schwellentempo)")
                                   + f" · je {vo2_rest_min(vm)} min locker traben · davor einlaufen (mind. 10 min, bis du am Platz bist), danach auslaufen{tsuf(start)}, nicht nüchtern",
-                                  dur - 10, keySession=True, matchHint={"activityTypes": ["running"]}), start, dur)
+                                  dur - 10, keySession=True, plannedKm=interval_km(rp, vm), matchHint={"activityTypes": ["running"]}), start, dur)
             # --- Zone-2-Lauf ---
             if "z2_run" in r:
                 km = z2_km if lvl >= 1 else max(4.0, round(z2_km * lvl * 2) / 2)
@@ -1333,7 +1414,7 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
                 start = self.slot_run(ctx, dur, after=(last_end[i] + 10) if last_end[i] else None)
                 if start is not None:
                     commit(i, mk_unit("Zone-2-Lauf", "lauf", "pflicht",
-                                      f"{fmt_km(km)} km · 130–140 bpm{tsuf(start)}", run_minutes(km),
+                                      f"{fmt_km(km)} km · 130–140 bpm{tsuf(start)}", run_minutes(km), plannedKm=km,
                                       matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(3, round(km * 0.7)))}), start, dur)
             # --- Kraft ---
             if "heavy_legs" in r:
@@ -1413,7 +1494,7 @@ f"15 min einrollen · 2×{w} min Zone 4 (Schwelle): {self.tg['thrLo']}–{self.t
 
 
 def fmt_km(km: float) -> str:
-    return str(int(km)) if float(km).is_integer() else f"{km:.1f}"
+    return str(int(km)) if float(km).is_integer() else f"{km:.1f}".replace(".", ",")
 
 
 # ----------------------------------------------------------------------------
@@ -1481,7 +1562,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         placed, roles, missing = planner.plan_week(monday, ctxs, params, today)
 
     days = {}
-    run_km = bike_min = total_min = 0.0
+    run_km = ride_km = total_min = 0.0
     race_date = parse_date(inputs["settings"]["raceDate"])
     b = inputs["settings"].get("bRace") or {}
     b_date = None
@@ -1499,29 +1580,30 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
                 b_start = None
             placed[i] = [{"unit": mk_unit(f"Wettkampf: {(b.get('name') or 'Zwischenziel').strip()}", "lauf", "pflicht",
                                           (f"Start {b['start']} Uhr · " if b_start is not None else "") + (b.get("detail") or "") + " · bewusst langsamer starten als es sich gut anfühlt (Zone 2), keine Zeit „sparen“ durch Tempo · direkt nach jeder Runde essen (ca. 30–60 g Kohlenhydrate pro Stunde, nur Bekanntes), 300–600 ml trinken nach Durst, Koffein erst später",
-                                          int(b.get("durationMin") or 0), keySession=True,
+                                          int(b.get("durationMin") or 0), keySession=True, **({"plannedKm": float(bkm)} if bkm else {}),
                                           matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(5, (bkm or 10) * 0.6))}),
                           "start": b_start, "dur": int(b.get("durationMin") or 0)}]
             roles[i] = {"race"}
-            run_km += float(bkm or 0)
         elif b_date is not None and ctx.date == b_date + timedelta(days=1):
             placed[i] = [{"unit": mk_unit("Regeneration nach dem Lauf", "rad", "ergaenzung",
                                           "30 min Spaziergang oder Rad Zone 1 – Beine ausschütteln, viel trinken und essen", 30,
                                           matchHint={"activityTypes": BIKE_TYPES}), "start": None, "dur": 30}]
             roles[i] = {"rest"}
         elif b_date is not None and ctx.date == b_date - timedelta(days=1):
-            placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken (Schuhe, Verpflegung, Lampe)", 20,
+            placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken (Schuhe, Verpflegung, Lampe)", 20, plannedKm=JOG_KM,
                                           matchHint={"activityTypes": ["running"]}), "start": None, "dur": 20}]
         elif ctx.date == race_date:
             rname = (inputs["settings"].get("raceName") or "Wettkampf").strip()
             rdist = inputs["settings"].get("raceDistanceKm")
             placed[i] = [{"unit": mk_unit(f"Wettkampf: {rname}" + (f" {rdist:g} km" if isinstance(rdist, (int, float)) and rdist else ""), "lauf", "pflicht",
                                           "Zielwettkampf – Termin ist eine Annahme, im Dienstplan-Tab unter Einstellungen anpassbar",
-                                          0, keySession=True, matchHint={"activityTypes": ["running"], "minDistanceKm": 20}),
+                                          0, keySession=True, **({"plannedKm": float(rdist)} if isinstance(rdist, (int, float)) and rdist else {}),
+                                          **({"title": f"Wettkampf: {rname} " + f"{rdist:g} km".replace(".", ",")} if isinstance(rdist, float) and rdist % 1 else {}),
+                                          matchHint={"activityTypes": ["running"], "minDistanceKm": 20}),
                           "start": None, "dur": 0}]
             roles[i] = {"race"}
         elif ctx.date == race_date - timedelta(days=1):
-            placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken", 20,
+            placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken", 20, plannedKm=JOG_KM,
                                           matchHint={"activityTypes": ["running"]}), "start": None, "dur": 20}]
     for i, ctx in enumerate(ctxs):
         items = placed[i]
@@ -1535,20 +1617,25 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
             units = [u for u in units if u["name"].startswith("Mobility Beine")]          # Hybrid: nur die Abend-Mobility bleibt
             focus += "Ruhetag – Erholung, kein Training" + (" (nur Mobility direkt nach dem Aufstehen)" if units else "")
         elif ctx.kind == "krank":
-            focus += "Krank – Training pausiert"
-            if ctx.date == today:
-                focus += ". Wenn du wieder gesund bist: im Coach-Tab „Ich bin wieder gesund“ eintragen."
+            if ctx.date == today and iso(today) == (inputs["sick"].get("to") or "")[:10]:
+                focus += "Krank – heute noch Pause, ab morgen locker"
+            elif ctx.date >= today and inputs["sick"].get("from") and not inputs["sick"].get("to"):
+                focus += "Krank – Training pausiert, bis du dich gesund meldest"
+            else:
+                focus += "Krank – Training pausiert"
             units = []
         elif ctx.sick_return_level == "easy":
-            focus += "Wiedereinstieg nach Krankheit – nur locker bewegen"
+            focus += ("Nur wenn du gesund bist: locker bewegen" if ctx.sick_guess else f"Wiedereinstieg nach {ctx.back_from} – nur locker bewegen")
         elif not units:
             focus += "Ruhetag"
         else:
             parts = [short_label(u) for u in units if u["tag"] in ("pflicht",) or u.get("keySession")]
             if "rest" in roles[i]:
                 parts.insert(0, "Ruhetag")
-            focus += " + ".join(dict.fromkeys(parts)) if parts else "Training"
+            focus += ("Nur wenn du gesund bist: " if ctx.sick_guess and ctx.sick_return_level is not None else "") + (" + ".join(dict.fromkeys(parts)) if parts else "Training")
         day = {"focus": focus.rstrip(" ·").strip(), "units": units}
+        if ctx.leave is not None:
+            day["depart"], day["travelMin"] = min_to_hm(ctx.leave), ctx.leave_travel
         notes = [u for u in units if u.get("keySession")]
         if notes and any(u["name"] in ("Langer Lauf", "Backyard-Simulation", "VO2max-Intervalle", "Langes Rad Zone 2", "Schwellentraining Rad") for u in notes):
             run_key = any(u["name"] in ("Langer Lauf", "Backyard-Simulation", "VO2max-Intervalle") for u in notes)
@@ -1558,27 +1645,22 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         for u in units:
             total_min += u.get("plannedDurationMin", 0)
             if u["type"] == "lauf":
-                if u["name"] == "VO2max-Intervalle":
-                    reps = params["intervalReps"] if params["intervalReps"] else 4
-                    run_km += interval_km(reps, params["vo2Min"])
-                else:
-                    try:
-                        run_km += float(u["detail"].split(" km")[0].replace(",", "."))
-                    except Exception:
-                        pass
-            if u["type"] == "rad":
-                bike_min += u.get("plannedDurationMin", 0)
+                run_km += u.get("plannedKm") or 0
+            elif u["type"] == "rad":
+                ride_km += u.get("plannedKm") or 0          # Ergo-Bloecke haben kein plannedKm und zaehlen nicht als Rad-km
+            if u.get("exercises") and u["exercises"] != exercises_for(lib, UNIT_LIB_KEY.get(u["name"])):
+                u["ownList"] = True                          # weicht von der Uebungsbibliothek ab: compact_week gibt die Liste mit
 
     targets = {
         "runVolumeKm": round(run_km, 1),
-        "bikeVolumeKm": round(bike_min / 60 * 27.5),
+        "bikeVolumeKm": round(ride_km, 1),
         "timeMin": int(total_min),
         "zone2SharePct": 90 if params["phase"] in ("recovery", "taper", "erholung") else 82,
     }
     label = week_label(monday, inputs, params)
     note_bits = []
     if any(c.kind == "krank" and not c.rest for c in ctxs):
-        note_bits.append("Krankheit – Plan pausiert")
+        note_bits.append("Krankheit – Plan pausiert" + (", die Tage danach sind geschätzt" if any(c.sick_guess and c.kind != "krank" for c in ctxs) else ""))
     inj_labels = sorted({c.injury_label for c in ctxs if c.injury_label})
     if inj_labels:
         note_bits.append("Beschwerden (" + ", ".join(inj_labels) + ") – Plan angepasst")
@@ -1606,7 +1688,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
             "monday": iso(monday), "phase": params["phase"],
             "weekType": "recovery" if params["recovery"] else "aufbau",
             "p": params["p"], "step": params["step"], "factor": params["factor"],
-            "targets": targets, "label": label, "scheduleKnown": known,
+            "targets": targets, "label": label, "scheduleKnown": known, **({"fixed": True} if iso(monday) in inputs["runOverrides"] else {}),
             "runKm": {"long": params["longKm"], "z2": params["z2Km"]},
             "hours": {"run": round(run_h, 1), "bike": round(bike_h, 1), "strength": round(strength_h, 1)},
         },
@@ -1635,12 +1717,12 @@ def phase_label(params: dict) -> str:
 
 def _pause_week(monday: date, inputs: dict) -> bool:
     """Ganze Woche ohne Training (alle 7 Tage Ruhetag oder krank), z. B. die OP-Pause."""
-    rest = set((inputs["settings"].get("restDays") or []))
+    rest = rest_dates(inputs)
     sick = inputs["sick"]
     s_from, s_to = sick.get("from"), sick.get("to") or sick.get("_proj_to")
     for k in range(7):
         ds = iso(monday + timedelta(days=k))
-        if ds in rest or (s_from and s_to and s_from <= ds <= s_to):
+        if ds in rest or in_ranges(ds, inputs["sickHistory"]) or (s_from and s_to and s_from <= ds <= s_to):
             continue
         return False
     return True
@@ -1705,8 +1787,10 @@ def week_label(monday: date, inputs: dict, params: dict) -> str:
 
 
 def generate_plan(inputs_raw: dict | None, from_monday: date, to_date: date, today: date,
-                  template_library: dict | None = None) -> dict:
+                  template_library: dict | None = None, planned_before: dict | None = None) -> dict:
+    """planned_before {Datum: [Namen]}: was an den vergangenen Tagen dieser Woche im Plan stand (sonst kaeme Core & Co. ein zweites Mal)."""
     inputs = normalize_inputs(inputs_raw)
+    inputs["plannedBefore"] = planned_before or {}
     if template_library:
         inputs["library"] = merge_library((inputs_raw or {}).get("library"), template_library)
     weeks = {}
@@ -1763,17 +1847,18 @@ def progression_hint(completions: list, overload: bool) -> dict | None:
 
 
 def compact_week(week: dict) -> dict:
-    """Schlanke Fassung fuer die Wochenansicht in der Zukunft (ohne matchHint/Uebungen)."""
+    """Schlanke Fassung fuer die Wochenansicht in der Zukunft (ohne matchHint). Uebungen kommen nur mit, wenn die Liste von der
+    Uebungsbibliothek abweicht (zusammengesetzt, gekuerzt, stufenweise) - sonst holt die Seite sie aus der Bibliothek."""
     days = {}
     for wd, d in week["days"].items():
         units = []
         for u in d["units"]:
             cu = {k: u[k] for k in ("name", "type", "tag", "detail", "plannedDurationMin") if k in u}
-            for k in ("keySession", "planLabel", "why", "title"):
+            for k in ("keySession", "planLabel", "why", "title", "plannedKm", "setsNote"):
                 if u.get(k):
                     cu[k] = u[k]
-            if (u.get("title") or u.get("name") == "Plyometrie") and u.get("exercises"):
-                cu["exercises"] = u["exercises"]          # zusammengefasste Lauf-Einheit: Laufen + Wandsitzen/Waden + Rueckwaertsgehen
+            if u.get("ownList"):
+                cu["exercises"] = u["exercises"]
             units.append(cu)
-        days[wd] = {"focus": d["focus"], "units": units, **({"fallbackNote": d["fallbackNote"]} if d.get("fallbackNote") else {})}
+        days[wd] = {"focus": d["focus"], "units": units, **{k: d[k] for k in ("fallbackNote", "depart", "travelMin") if d.get(k)}}
     return {"note": week["note"], "meta": week["meta"], "days": days}

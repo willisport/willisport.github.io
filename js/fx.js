@@ -7,9 +7,8 @@
   "use strict";
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const canHover = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
-  const on = (k) => !window.FX || window.FX.get(k);          // Schalter aus den Einstellungen (Zahnrad)
+  const on = (k) => !window.FX || window.FX.on(k);           // Schalter aus den Einstellungen; im schlichten Design sind die Effekte aus
 
   /* ------------------------------------------------------------ Hover-Fenster */
 
@@ -35,7 +34,7 @@
     const body = det.querySelector(":scope > .uacc-body");
     if (body) {
       const c = body.cloneNode(true);
-      c.querySelectorAll(".uacc-controls, .moved-note, .anim-panel, .lx-anim").forEach(e => e.remove());
+      c.querySelectorAll(".uacc-actions, .uacc-why, .anim-panel").forEach(e => e.remove());
       c.querySelectorAll(".has-anim").forEach(e => {
         e.classList.remove("has-anim", "anim-open");
         ["tabindex", "role", "aria-label", "data-anim-checked"].forEach(a => e.removeAttribute(a));
@@ -107,7 +106,7 @@
   const NUM_RE = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?$/;
 
   function countUp(el) {
-    if (reduceMotion || !on("countup") || el.dataset.cu === "1" || el.offsetParent === null) return;
+    if (calmMotion() || !on("countup") || el.dataset.cu === "1" || el.offsetParent === null) return;
     const node = el.firstChild;
     if (!node || node.nodeType !== 3) return;
     const original = node.nodeValue;
@@ -172,7 +171,7 @@
 
   /** Spielt den Seitenwechsel-Effekt fuer das gerade offene Panel ab (auch fuer die Vorschau im Zahnrad). */
   function playTabEffect(tab, btn, forcedVariant, force) {
-    if (reduceMotion) return;
+    if (calmMotion()) return;
     if (!force && !on("tabfx")) return;
     const panel = document.getElementById("tab-" + tab);
     if (!panel) return;
@@ -180,7 +179,7 @@
     const idx = tabOrder().indexOf(tab);
     const dir = lastTabIdx >= 0 && idx >= 0 && idx < lastTabIdx ? -1 : 1;
     if (idx >= 0) lastTabIdx = idx;
-    panel.querySelectorAll(".page-head, .card, .day-col").forEach((el, i) => {
+    panel.querySelectorAll(".page-head, .card").forEach((el, i) => {
       el.style.setProperty("--fi", Math.min(i, 14));
       el.style.setProperty("--fr", Math.round(Math.random() * 420));
     });

@@ -1,0 +1,103 @@
+/* ==========================================================================
+   Anmelden, "Login anfragen" (js/signup.js) und Tab Logins (js/logins.js).
+   Nur Farb-Variablen: passt sich an beide Designs, hell/dunkel und alle Akzente an.
+   Status-Farben stehen nur an Raendern, der Text bleibt immer gut lesbar.
+   ========================================================================== */
+
+/* ---------- Fenster vor der Seite ---------- */
+
+.lg-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--ink);
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+.lg-card {
+  width: 100%; max-width: 400px; margin: auto; zoom: var(--text-scale, 1);
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg);
+  padding: 24px 20px 14px;
+}
+.lg-title { margin: 0; font-family: var(--font-display); font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+.lg-title:focus { outline: none; }
+.lg-sub { margin: 6px 0 18px; font-size: 15px; line-height: 1.45; color: var(--text-dim); }
+.lg-note { margin: 0 0 16px; padding: 10px 12px; border-left: 3px solid var(--sky-400); border-radius: var(--r-sm); background: var(--surface-2); font-size: 14px; line-height: 1.45; color: var(--text); }
+.lg-note p { margin: 0; }
+.lg-note p + p { margin-top: 6px; }
+
+/* ---------- Felder ---------- */
+
+.lg-field { margin: 0 0 14px; }
+.lg-field label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.lg-input-row { position: relative; }
+.lg-input { display: block; width: 100%; min-height: 48px; font-size: 16px; }
+.lg-input[readonly] { color: var(--text-dim); }
+.lg-input[aria-invalid="true"] { border-color: var(--amber); }
+.lg-eye {
+  position: absolute; top: 0; right: 0; min-width: 88px; height: 100%; min-height: 48px; padding: 0 12px;
+  background: none; border: none; border-radius: var(--r-md);
+  color: var(--text-dim); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.lg-input-row:has(.lg-eye) .lg-input { padding-right: 96px; }
+.lg-hint { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-dim); }
+.lg-text { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--text); }
+
+/* ---------- Meldungen ---------- */
+
+.lg-msg { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.lg-msg.is-info, .lg-msg.is-ok, .lg-msg.is-warn { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); }
+.lg-msg.is-info { border-left-color: var(--sky-400); }
+.lg-msg.is-ok { border-left-color: var(--teal); }
+.lg-msg.is-warn { border-left-color: var(--amber); }
+
+/* ---------- Knoepfe: .btn-big, .btn-act, .link-btn aus css/shell.css ---------- */
+
+.lg-wide { width: 100%; }
+.link-btn.lg-wide { margin-top: 4px; text-align: center; }
+
+/* ---------- Vergleichs-Code ---------- */
+
+.lg-code {
+  margin: 0 0 12px; padding: 12px 8px;
+  background: var(--surface-2); border: 1px dashed var(--border); border-radius: var(--r-md);
+  color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 28px; font-weight: 700; line-height: 1.2;
+  letter-spacing: .06em; text-align: center; white-space: nowrap; -webkit-user-select: all; user-select: all;
+}
+.lg-steps { margin: 18px 0; padding-left: 24px; font-size: 15px; line-height: 1.45; color: var(--text); }
+.lg-steps li { padding-left: 4px; }
+.lg-steps li + li { margin-top: 6px; }
+
+/* ---------- Tab Logins ---------- */
+
+.lg-stack { max-width: 640px; }
+.lg-stack > div:empty { display: none; }
+/* PC: links wer mitliest, rechts Code und Schluessel */
+@media (min-width: 1180px) {
+  .lg-stack { max-width: none; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-items: start; }
+  #lg-requests { grid-area: 1 / 1; } #lg-users { grid-area: 2 / 1 / span 2; }
+  #lg-admin-top { grid-area: 1 / 2 / span 2; } #lg-key { grid-area: 3 / 2; } #lg-admin-bottom { grid-area: 3 / 2; }
+  #lg-admin-top:empty ~ #lg-key { grid-area: 1 / 2 / span 2; }
+}
+.lg-card-head .card-title { margin: 0; }
+.lg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.lg-item { margin-bottom: 10px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.lg-item .lg-code { background: var(--surface-1); }
+.lg-item .lg-msg.is-warn { background: var(--surface-1); }
+.lg-item-head, .lg-item > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lg-item-head { flex-wrap: wrap; margin-bottom: 10px; }
+.lg-item > summary { min-height: 44px; margin: -12px -14px; padding: 12px 40px 12px 14px; position: relative; cursor: pointer; list-style: none; }
+.lg-item > summary::-webkit-details-marker { display: none; }
+.lg-item > summary::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border: solid var(--text-dim); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.lg-item[open] > summary { margin-bottom: 0; }
+.lg-item[open] > summary::after { margin-top: -2px; transform: rotate(-135deg); }
+.lg-name { font-size: 16px; color: var(--text); overflow-wrap: anywhere; }
+.lg-side { flex-shrink: 0; font-size: 13px; color: var(--text-dim); }
+.lg-item > .btn-big + .lg-hint { margin-bottom: 14px; }
+.lg-item > .lg-hint + .btn-big { margin-top: 12px; }
+.lg-item .lg-hint:last-child { margin-bottom: 0; }
+.lg-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--text-dim); text-decoration: underline; text-underline-offset: 3px; }
+.lg-row { display: flex; gap: 10px; }
+.lg-form .lg-msg { margin-bottom: 14px; }
+.lg-form .lg-msg:empty { display: none; }
+#tab-logins .lg-msg:empty, .lg-card .lg-msg:empty { display: none; }
+#tab-logins .card > .lg-msg:last-child, #tab-logins .card > .lg-hint:last-child { margin-bottom: 0; }
+#tab-logins .card > .lg-hint + .lg-msg:not(:empty), #tab-logins .card > .btn-big + .lg-msg:not(:empty), #tab-logins .card > .lg-row + .lg-msg:not(:empty) { margin-top: 12px; }

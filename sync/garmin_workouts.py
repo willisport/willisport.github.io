@@ -16,6 +16,8 @@ import json
 import re
 from datetime import date, timedelta
 
+from plan_match import manual_status, open_sick_from, place_units, planned_detail, planned_km, split_rope
+
 KEY_UNITS = ("VO2max-Intervalle", "Backyard-Simulation", "Langer Lauf", "Zone-2-Lauf", "Rad Zone 2", "Ergo-Blöcke (Rudern/SkiErg)", "Stairmaster (15 min)")
 DAYS_AHEAD = 21
 
@@ -84,13 +86,36 @@ def _num(txt):
     return float(str(txt).replace(",", "."))
 
 
+def _km_txt(km):
+    return f"{km:g}".replace(".", ",")
+
+
+def _hill_workout(text, detail):
+    """Huegeltraining: Strecke und Dauer gibt der Huegel vor, deshalb schaltet ueberall die Lap-Taste weiter."""
+    m = re.search(r"(\d+)× bergauf", text)
+    if not m:
+        return None
+    reps, way = int(m.group(1)), re.search(r"^(\d+(?:[.,]\d+)?) km", text)
+    up = re.search(r"je ([\d–-]+ s)", text)
+    steps = [
+        step(1, "warmup", "lap", desc=f"{way.group(1) + ' km ' if way else ''}locker zum Hügel – dann Lap-Taste"),
+        repeat(2, reps, [
+            step(3, "interval", "lap", desc=f"bergauf, zügig{', ' + up.group(1) if up else ''} – oben Lap-Taste"),
+            step(4, "recovery", "lap", desc="locker runter – unten Lap-Taste"),
+        ]),
+        step(5, "cooldown", "lap", desc="locker zurück"),
+    ]
+    return workout(f"Hügeltraining {reps}×", steps, (40 + reps * 3.5) * 60, detail)
+
+
 def build_workout(unit):
     """Strukturiertes Garmin-Workout aus einer geplanten Einheit (oder None, wenn nichts Sinnvolles herauszulesen ist)."""
-    name, detail = unit.get("name"), unit.get("detail") or ""
+    name, detail = unit.get("name"), planned_detail(unit)
+    plan_text = split_rope(detail)[1]            # ohne "Vorher Seil 3×100 · " davor
     if name == "VO2max-Intervalle":
-        m = re.search(r"(\d+)×(\d+) min (?:ALL OUT|bei [\d,]+ km/h)", detail)
+        m = re.search(r"(\d+)×(\d+) min (?:ALL OUT|bei [\d,]+ km/h)", plan_text)
         if not m:
-            return None
+            return _hill_workout(plan_text, detail)
         reps, mins = int(m.group(1)), int(m.group(2))
         rest = re.search(r"je (\d+) min (?:locker traben|mit 7 km/h)", detail)
         rest_min = int(rest.group(1)) if rest else min(mins, 3)
@@ -120,61 +145,63 @@ def build_workout(unit):
                 steps.append(step(order, "rest", "lap", None, desc="Pause: essen und trinken – Lap-Taste zur vollen Stunde"))
                 order += 1
         seconds = laps * km * 6.2 * 60 + (laps - 1) * 20 * 60
-        return workout(f"Backyard-Simulation {laps}×{km:g} km", steps, seconds, detail)
-    if name == "Langer Lauf":
-        m = re.search(r"^(\d+(?:[.,]\d+)?) km", detail)
-        if not m:
+        return workout(f"Backyard-Simulation {laps}×{_km_txt(km)} km", steps, seconds, detail)
+    if name in ("Langer Lauf", "Zone-2-Lauf"):
+        km = planned_km(unit)
+        if not km:
             return None
-        km = _num(m.group(1))
-        return workout(f"Langer Lauf {km:g} km", [step(1, "interval", "distance", km * 1000, hr_target(130, 140), desc="locker, Zone 2")],
-                       km * 6.2 * 60, detail)
-    if name == "Zone-2-Lauf":
-        m = re.search(r"^(\d+(?:[.,]\d+)?) km", detail)
-        if not m:
-            return None
-        km = _num(m.group(1))
-        return workout(f"Zone-2-Lauf {km:g} km", [step(1, "interval", "distance", km * 1000, hr_target(130, 140), desc="ganz locker, Puls 130–140")],
-                       km * 6.5 * 60, detail)
+        desc, tempo = ("locker, Zone 2", 6.2) if name == "Langer Lauf" else ("ganz locker, Puls 130–140", 6.5)
+        return workout(f"{name} {_km_txt(km)} km", [step(1, "interval", "distance", km * 1000, hr_target(130, 140), desc=desc)], km * tempo * 60, detail)
     if name == "Rad Zone 2":
-        m = re.search(r"(\d+) W · (\d+) min", detail)
+        m = re.search(r"(\d+) min", plan_text)
         if not m:
             return None
-        watt, mins = int(m.group(1)), int(m.group(2))
-        return workout(f"Rad Zone 2 {mins} min", [step(1, "interval", "time", mins * 60, power_target(max(100, watt - 20), watt + 30), desc=f"locker, ca. {watt} W")],
-                       mins * 60, detail, SPORT_BIKE)
+        mins = int(m.group(1))
+        watt, cap = re.search(r"(\d+) W\b", plan_text), re.search(r"Puls max\. (\d+)", plan_text)
+        if watt:
+            w = int(watt.group(1))
+            target, desc = power_target(max(100, w - 20), w + 30), f"locker, ca. {w} W"
+        elif cap:
+            target, desc = hr_target(100, int(cap.group(1))), f"locker, Puls höchstens {cap.group(1)}"
+        else:
+            return None
+        return workout(f"Rad Zone 2 {mins} min", [step(1, "interval", "time", mins * 60, target, desc=desc)], mins * 60, detail, SPORT_BIKE)
     if name == "Stairmaster (15 min)":
         return workout("Stairmaster 15 min", [step(1, "interval", "time", 15 * 60, hr_target(125, 140), desc="gleichmäßig, du kannst noch sprechen")],
                        15 * 60, detail, SPORT_CARDIO)
     if name.startswith("Ergo-Blöcke"):
+        m = re.search(r"(\d+) Blöcke à 5 min", detail)
+        n = max(3, min(8, int(m.group(1)))) if m else 6            # leichte Woche: 5 statt 6 Bloecke
         steps = [
             step(1, "warmup", "time", 10 * 60, desc="locker einrollen (Rudern/SkiErg/Rad)"),
             repeat(2, 2, [step(3, "interval", "time", 5 * 60, hr_target(140, 150), desc="Block 1–2: Rudern bzw. SkiErg, Puls 140–150"),
                           step(4, "recovery", "time", 60, desc="1 min Pause, Gerät wechseln")]),
-            repeat(5, 4, [step(6, "interval", "time", 5 * 60, hr_target(150, 162), desc="Block 3–6: Rudern/SkiErg im Wechsel, Puls 150–162"),
+            repeat(5, n - 2, [step(6, "interval", "time", 5 * 60, hr_target(150, 162), desc=f"Block 3–{n}: Rudern/SkiErg im Wechsel, Puls 150–162"),
                           step(7, "recovery", "time", 60, desc="1 min Pause, Gerät wechseln")]),
             step(8, "cooldown", "time", 5 * 60, desc="locker ausrollen"),
         ]
-        return workout("Ergo-Blöcke 6×5 min", steps, 55 * 60, detail, SPORT_CARDIO)
+        return workout(f"Ergo-Blöcke {n}×5 min", steps, (55 - 6 * (6 - n)) * 60, detail, SPORT_CARDIO)
     return None
 
 
-def wanted_workouts(weeks, today, days_ahead=DAYS_AHEAD):
-    """{ 'YYYY-MM-DD|Name': (workout_json, hash) } fuer die naechsten Tage aus dem vollen Wochenplan."""
-    out = {}
-    wd_names = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
-    last = today + timedelta(days=days_ahead)
+def wanted_workouts(weeks, today, days_ahead=DAYS_AHEAD, overrides=None):
+    """{ 'YYYY-MM-DD|Name': (workout_json, hash) } fuer die naechsten Tage aus dem vollen Wochenplan.
+
+    Verschobene Einheiten stehen am neuen Tag (Schluessel dann 'Name@Heimat-Wochentag'), abgesagte bekommen keins. Ist Willi
+    noch krank gemeldet, sind die kommenden Tage nur geraten: dann gibt es ab Krankheitsbeginn gar keine Workouts."""
+    overrides = overrides or {}
+    out, first, last = {}, today.isoformat(), (today + timedelta(days=days_ahead)).isoformat()
+    sick_from = open_sick_from(overrides.get("__plan"))
+    if sick_from:
+        last = min(last, (date.fromisoformat(sick_from) - timedelta(days=1)).isoformat())
     for monday, wk in weeks.items():
-        mon = date.fromisoformat(monday)
-        for i, wd in enumerate(wd_names):
-            d = mon + timedelta(days=i)
-            if d < today or d > last:
+        for e in place_units(wk.get("days") or {}, monday, overrides.get("__moves")):
+            u = e["unit"]
+            if not first <= e["date"] <= last or u.get("name") not in KEY_UNITS or manual_status(overrides, e) == "skipped":
                 continue
-            for u in (wk.get("days", {}).get(wd, {}).get("units") or []):
-                if u.get("name") not in KEY_UNITS:
-                    continue
-                w = build_workout(u)
-                if w:
-                    out[f"{d.isoformat()}|{u['name']}"] = (w, hashlib.sha1(json.dumps(w, sort_keys=True).encode("utf-8")).hexdigest()[:12])
+            w = build_workout(u)
+            if w:
+                out[f"{e['date']}|{e['key']}"] = (w, hashlib.sha1(json.dumps(w, sort_keys=True).encode("utf-8")).hexdigest()[:12])
     return out
 
 
@@ -185,41 +212,52 @@ def _first(d, *keys):
     return None
 
 
-def sync_workouts(api, wanted, state, log=print):
-    """Gleicht Garmin Connect mit dem Plan ab. state: {'items': {key: {hash, workoutId, scheduleId}}}. Gibt den neuen state zurueck."""
+def sync_workouts(api, wanted, state, log=print, today=None):
+    """Gleicht Garmin Connect mit dem Plan ab. state: {'items': {key: {hash, workoutId, scheduleId}}}. Gibt den neuen state zurueck.
+    Was fehlgeschlagen ist, wird erst am naechsten Tag wieder versucht (nicht bei jedem Sync)."""
+    day_str = today.isoformat() if today else None
     items = dict((state or {}).get("items") or {})
     for key in list(items):
         if key not in wanted:                                   # Einheit entfaellt -> aus dem Kalender nehmen
-            info = items.pop(key)
-            _remove(api, info, log)
+            info = items[key]
+            if day_str and info.get("removeTried") == day_str:
+                continue
+            if _remove(api, info, log) or not day_str or key.split("|")[0] < day_str:
+                items.pop(key)
+            else:                                               # klappt es nicht, morgen nochmal - vergessen hiesse: spaeter steht es doppelt da
+                items[key] = {**info, "hash": "", "removeTried": day_str}
     for key, (w, h) in wanted.items():
         cur = items.get(key)
-        if cur and cur.get("hash") == h:
+        if cur and cur.get("hash") == h and not (cur.get("failed") and day_str and cur.get("tried") != day_str):
             continue
         if cur:                                                  # Einheit hat sich geaendert -> neu anlegen
             _remove(api, cur, log)
             items.pop(key, None)
-        day = key.split("|")[0]
+        day, wid = key.split("|")[0], None
         try:
             res = api.upload_workout(w)
             wid = _first(res, "workoutId", "workout_id")
             sched = api.schedule_workout(wid, day)
             items[key] = {"hash": h, "workoutId": wid, "scheduleId": _first(sched, "workoutScheduleId", "scheduledWorkoutId", "id")}
-            log(f"  Garmin-Workout angelegt: {day} {w['workoutName']}")
+            log("  Garmin-Workout angelegt")
         except Exception as e:  # noqa: BLE001 - darf den Sync nie abbrechen
-            log(f"  [warn] Garmin-Workout {key} fehlgeschlagen: {type(e).__name__}: {e}")
-            items[key] = {"hash": h, "failed": True}                 # gleicher Inhalt wird nicht bei jedem Sync neu versucht
+            log(f"  [warn] Garmin-Workout fehlgeschlagen: {type(e).__name__}")
+            items[key] = {"hash": h, "failed": True, **({"tried": day_str} if day_str else {}), **({"workoutId": wid} if wid else {})}
     return {"items": items}
 
 
 def _remove(api, info, log):
+    ok = True
     try:
         if info.get("scheduleId") is not None:
             api.unschedule_workout(info["scheduleId"])
     except Exception as e:  # noqa: BLE001
-        log(f"  [warn] Workout konnte nicht aus dem Kalender genommen werden: {e}")
+        log(f"  [warn] Workout konnte nicht aus dem Kalender genommen werden: {type(e).__name__}")
+        ok = False
     try:
         if info.get("workoutId") is not None:
             api.delete_workout(info["workoutId"])
     except Exception as e:  # noqa: BLE001
-        log(f"  [warn] Workout konnte nicht geloescht werden: {e}")
+        log(f"  [warn] Workout konnte nicht geloescht werden: {type(e).__name__}")
+        ok = False
+    return ok

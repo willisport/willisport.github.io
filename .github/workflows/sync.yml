@@ -6,19 +6,23 @@ on:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}
 
-permissions:
-  contents: write
-  issues: write
-
-concurrency:
-  group: sync-data
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   sync:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # berechnete Daten speichern
+      issues: write     # alte Anfragen schliessen
+    # Bricht GitHub hier einen wartenden Lauf ab, weil ein neuer dazukommt, geht nichts verloren: der neue rechnet mit dem
+    # neuesten Stand von main. Nur Laeufe, die den Plan rechnen, duerfen in dieser Gruppe sein.
+    concurrency:
+      group: sync-data
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main        # immer der neueste Stand: ein wartender Lauf wuerde sonst mit den Eingaben von seinem Start rechnen
 
       - uses: actions/setup-python@v5
         with:
@@ -61,31 +65,44 @@ jobs:
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: python timetree_sync.py
 
+      - name: Verschluesselte Daten committen
+        if: ${{ !cancelled() }}
+        run: >
+          bash sync/commit_data.sh "Automatischer Trainingsdaten-Sync"
+          data/training-data.enc.json data/plan.enc.json data/garmin-cache.enc.json
+          data/garmin-workouts.enc.json data/timetree-state.enc.json
+
+  # Eigener Auftrag in der Gruppe "telegram" (dieselbe wie in telegram_auto.yml): so sendet immer nur einer gleichzeitig
+  # und keine Nachricht kommt doppelt, und eine Telegram-Runde verdraengt nie einen wartenden Plan-Sync (Gruppe "sync-data").
+  telegram:
+    needs: sync
+    if: ${{ !cancelled() }}        # auch senden, wenn der Sync gerade streikt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # Sende-Status speichern
+    concurrency:
+      group: telegram
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main        # neuester Sende-Status, sonst kaeme eine Nachricht doppelt
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhaengigkeiten installieren
+        run: pip install --quiet --disable-pip-version-check requests cryptography
+
       - name: Telegram-Nachrichten (Zeiten stellt Willi auf der Website ein)
-        if: ${{ !cancelled() }}   # auch senden, wenn Garmin gerade streikt
         working-directory: sync
-        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: python telegram_agenda.py auto
 
-      - name: Verschluesselte Daten committen
+      - name: Status committen (damit nichts doppelt gesendet wird)
         if: ${{ !cancelled() }}
-        run: |
-          git config user.name "basis-sync-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add data/training-data.enc.json
-          if [ -f data/plan.enc.json ]; then git add data/plan.enc.json; fi
-          if [ -f data/telegram-state.json ]; then git add data/telegram-state.json; fi
-          if [ -f data/garmin-workouts-state.json ]; then git add data/garmin-workouts-state.json; fi
-          if [ -f data/timetree-state.enc.json ]; then git add data/timetree-state.enc.json; fi
-          git diff --staged --quiet && exit 0
-          git commit -m "Automatischer Trainingsdaten-Sync"
-          for i in 1 2 3 4 5; do
-            git push && exit 0
-            git fetch origin main
-            git rebase -X ours origin/main
-          done
-          git push
+        run: bash sync/commit_data.sh "Telegram-Status" data/telegram-state.json

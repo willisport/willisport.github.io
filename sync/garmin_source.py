@@ -1,14 +1,16 @@
 """Garmin Connect: Login (mit Token-Cache) + normalisierte Aktivitaeten/Gesundheitsdaten."""
 
+import logging
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from garminconnect import Garmin, GarminConnectAuthenticationError
 
-from common import map_garmin_type
+from common import GARMIN_KIND_MAP, is_walking_pace, map_garmin_type
 
 TOKEN_STORE = str(Path(__file__).parent / ".garmin_tokens")
+logging.getLogger("garminconnect").setLevel(logging.CRITICAL)      # nennt sonst bei Stoerungen Adressen mit dem Profilnamen, das Protokoll ist oeffentlich
 
 
 def get_client() -> Garmin:
@@ -40,7 +42,7 @@ def get_client() -> Garmin:
 
 
 def _normalize_activity(a: dict) -> dict:
-    type_key = (a.get("activityType") or {}).get("typeKey", "")
+    type_key = (a.get("activityType") or {}).get("typeKey") or ""
     distance_m = a.get("distance") or 0
     duration_s = a.get("duration") or 0
     distance_km = distance_m / 1000
@@ -53,12 +55,18 @@ def _normalize_activity(a: dict) -> dict:
         "startTime": a.get("startTimeLocal"),
         "name": a.get("activityName") or "Aktivitaet",
         "type": map_garmin_type(type_key),
+        "rawType": type_key,
         "distanceKm": round(distance_km, 2),
         "durationMin": round(duration_min, 1),
         "avgHr": avg_hr,
         "elevationGainM": round(a.get("elevationGain") or 0),
     }
-    if entry["type"] in ("lauf",) and distance_km > 0.3:
+    kind = GARMIN_KIND_MAP.get(type_key.lower())
+    if entry["type"] == "lauf" and is_walking_pace(distance_km, duration_min):
+        entry["type"], kind = "sonstiges", "gehen"            # z. B. rueckwaerts auf dem Laufband: kein Lauf, zaehlt nicht als Laufkilometer
+    if kind:
+        entry["kind"] = kind
+    if entry["type"] == "lauf" and distance_km > 0.3:
         entry["paceSecPerKm"] = duration_s / distance_km
     if entry["type"] == "rad" and duration_min > 0:
         entry["avgSpeedKmh"] = round(distance_km / (duration_min / 60), 1)
@@ -92,12 +100,12 @@ def fetch_daily_metrics(api: Garmin, day: datetime) -> dict:
         score = dto.get("sleepScores", {}).get("overall", {}).get("value")
         out["sleepScore"] = score
     except Exception as e:
-        print(f"  [warn] Schlafdaten fuer {date_str} nicht verfuegbar: {e}")
+        print(f"  [warn] Schlafdaten fuer {date_str} nicht verfuegbar: {type(e).__name__}")
 
     try:
         out["restingHr"] = api.get_stats(date_str).get("restingHeartRate")
     except Exception as e:
-        print(f"  [warn] Ruhepuls fuer {date_str} nicht verfuegbar: {e}")
+        print(f"  [warn] Ruhepuls fuer {date_str} nicht verfuegbar: {type(e).__name__}")
 
     try:
         bb = api.get_body_battery(date_str, date_str)
@@ -106,7 +114,7 @@ def fetch_daily_metrics(api: Garmin, day: datetime) -> dict:
             if vals:
                 out["bodyBattery"] = vals[-1]
     except Exception as e:
-        print(f"  [warn] Body Battery fuer {date_str} nicht verfuegbar: {e}")
+        print(f"  [warn] Body Battery fuer {date_str} nicht verfuegbar: {type(e).__name__}")
 
     try:
         hrv = api.get_hrv_data_range(date_str, date_str)
@@ -114,7 +122,7 @@ def fetch_daily_metrics(api: Garmin, day: datetime) -> dict:
         if summaries:
             out["hrv"] = summaries[0].get("lastNightAvg")
     except Exception as e:
-        print(f"  [warn] HRV fuer {date_str} nicht verfuegbar: {e}")
+        print(f"  [warn] HRV fuer {date_str} nicht verfuegbar: {type(e).__name__}")
 
     try:
         stress = api.get_all_day_stress(date_str)
@@ -122,25 +130,28 @@ def fetch_daily_metrics(api: Garmin, day: datetime) -> dict:
         if out["stress"] is not None and out["stress"] < 0:
             out["stress"] = None  # Garmin nutzt -1/-2 fuer "keine Daten"
     except Exception as e:
-        print(f"  [warn] Stresslevel fuer {date_str} nicht verfuegbar: {e}")
+        print(f"  [warn] Stresslevel fuer {date_str} nicht verfuegbar: {type(e).__name__}")
 
     return out
 
 
-def fetch_recovery_trend(api: Garmin, end: datetime, days: int = 5) -> list:
-    """Schlaf-Score, Ruhepuls, HRV-Status der letzten Tage - fuer die
-    Ueberlastungs-Erkennung (mehrere schlechte Tage in Folge)."""
+def fetch_recovery_trend(api: Garmin, end: datetime, days: int = 28) -> list:
+    """Schlafdauer, Schlaf-Score, Ruhepuls und HRV-Status der letzten Naechte (eine Abfrage) - fuer die Bilder im
+    Verlauf und die Ueberlastungs-Erkennung (mehrere schlechte Tage in Folge)."""
     start = end - timedelta(days=days - 1)
     try:
         rows = api.get_sleep_daily(start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
     except Exception as e:
-        print(f"  [warn] Erholungsverlauf nicht verfuegbar: {e}")
+        print(f"  [warn] Erholungsverlauf nicht verfuegbar: {type(e).__name__}")
         return []
     out = []
     for row in rows or []:
         vals = row.get("values") or {}
+        phases = [vals.get(k) for k in ("deepTime", "lightTime", "remTime")]          # wie auf Heute: Summe der Schlafphasen
+        secs = sum(phases) if all(isinstance(x, (int, float)) for x in phases) else vals.get("totalSleepTimeInSeconds")
         out.append({
             "date": row.get("calendarDate"),
+            "sleepMin": round(secs / 60) if secs else None,
             "sleepScore": vals.get("sleepScore"),
             "restingHr": vals.get("restingHeartRate"),
             "hrvStatus": vals.get("hrvStatus"),
@@ -159,7 +170,7 @@ def fetch_race_predictions(api: Garmin) -> dict:
             "timeMarathonSec": r.get("timeMarathon"),
         }
     except Exception as e:
-        print(f"  [warn] Rennprognose nicht verfuegbar: {e}")
+        print(f"  [warn] Rennprognose nicht verfuegbar: {type(e).__name__}")
         return {}
 
 
@@ -175,14 +186,14 @@ def fetch_training_metrics(api: Garmin) -> dict:
             out["ftpDate"] = (r.get("calendarDate") or "")[:10]
             out["ftpStale"] = bool(r.get("isStale"))
     except Exception as e:
-        print(f"  [warn] FTP nicht verfuegbar: {e}")
+        print(f"  [warn] FTP nicht verfuegbar: {type(e).__name__}")
     try:
         r = api.get_lactate_threshold()
         hr = ((r or {}).get("speed_and_heart_rate") or {}).get("heartRate")
         if hr:
             out["ltHr"] = int(hr)
     except Exception as e:
-        print(f"  [warn] Laktatschwelle nicht verfuegbar: {e}")
+        print(f"  [warn] Laktatschwelle nicht verfuegbar: {type(e).__name__}")
     return out
 
 
@@ -199,19 +210,18 @@ def fetch_steps_history(api: Garmin, start: datetime, end: datetime) -> dict:
                     "stepGoal": row.get("stepGoal"),
                 }
     except Exception as e:
-        print(f"  [warn] Schrittdaten fuer Woche nicht verfuegbar: {e}")
+        print(f"  [warn] Schrittdaten fuer Woche nicht verfuegbar: {type(e).__name__}")
     return out
 
 
-def fetch_hrv_baseline(api: Garmin, end: datetime, days: int = 14):
+def fetch_hrv_history(api: Garmin, end: datetime, days: int = 28) -> dict:
+    """{Datum: HRV der Nacht in ms} der letzten Wochen, eine Abfrage."""
     start = end - timedelta(days=days)
     try:
         hrv_range = api.get_hrv_data_range(start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
-        summaries = (hrv_range or {}).get("hrvSummaries") or []
-        values = [s.get("lastNightAvg") for s in summaries if s.get("lastNightAvg")]
-        return round(sum(values) / len(values)) if values else None
+        return {s["calendarDate"]: s["lastNightAvg"] for s in (hrv_range or {}).get("hrvSummaries") or [] if s.get("calendarDate") and s.get("lastNightAvg")}
     except Exception:
-        return None
+        return {}
 
 
 def fetch_vo2max_history(api: Garmin, end: datetime, days: int = 120) -> list:
@@ -230,7 +240,7 @@ def fetch_vo2max_history(api: Garmin, end: datetime, days: int = 120) -> list:
         out.sort(key=lambda e: e["date"])
         return out
     except Exception as e:
-        print(f"  [warn] VO2max nicht verfuegbar: {e}")
+        print(f"  [warn] VO2max nicht verfuegbar: {type(e).__name__}")
         return []
 
 
@@ -240,7 +250,7 @@ def fetch_weight_history(api: Garmin, start: datetime, end: datetime) -> list:
     try:
         data = api.get_weigh_ins(start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
     except Exception as e:
-        print(f"  [warn] Garmin-Gewicht nicht verfuegbar: {e}")
+        print(f"  [warn] Garmin-Gewicht nicht verfuegbar: {type(e).__name__}")
         return []
     out = {}
     for day in (data or {}).get("dailyWeightSummaries") or []:

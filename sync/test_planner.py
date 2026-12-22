@@ -260,7 +260,7 @@ class Progression(unittest.TestCase):
         for d in w["days"].values():
             for u in d["units"]:
                 if u["name"] == "Langer Lauf":
-                    return float(u["detail"].split(" km")[0])
+                    return float(u["detail"].split(" km")[0].replace(",", "."))
         return None
 
     def test_covers_until_september_2027(self):
@@ -628,6 +628,155 @@ class ShortIllness(unittest.TestCase):
     def test_four_days_is_still_a_real_illness(self):
         raw = {"sick": {"from": "2026-10-05", "to": "2026-10-08"}}
         self.assertEqual(pl.sick_pause_weeks(pl.normalize_inputs(raw)), 1)
+
+
+class SicknessTexts(unittest.TestCase):
+    """Text und Tage bei Krankheit: solange offen, am letzten Krankheitstag und bei frueheren Krankheiten (sickHistory)."""
+    MON = date(2026, 11, 2)
+    WED = date(2026, 11, 4)
+
+    def focus(self, sick, wd, **raw):
+        return week(self.MON, {"sick": sick, **raw}, today=self.WED)["days"][wd]["focus"]
+
+    def test_open_sickness_asks_to_report_back(self):
+        self.assertIn("bis du dich gesund meldest", self.focus({"from": "2026-11-02"}, "Mittwoch"))
+        self.assertNotIn("gesund meldest", self.focus({"from": "2026-11-02"}, "Montag"))
+
+    def test_last_sick_day_does_not_ask_again(self):
+        f = self.focus({"from": "2026-11-02", "to": "2026-11-04"}, "Mittwoch")
+        self.assertIn("heute noch Pause, ab morgen locker", f)
+        self.assertNotIn("gesund meldest", f)
+        self.assertNotIn("eintragen", f)
+
+    def test_return_after_an_injury_is_not_called_sickness(self):
+        w = week(self.MON, {"injury": {"area": "knie", "from": "2026-11-02", "to": "2026-11-04"}}, today=self.WED)
+        day = w["days"]["Donnerstag"]
+        self.assertIn("Wiedereinstieg nach Verletzung", day["focus"])
+        self.assertNotIn("Krankheit", day["focus"] + str(day["units"]))
+        sick = week(self.MON, {"sick": {"from": "2026-11-02", "to": "2026-11-04"}}, today=self.WED)["days"]["Donnerstag"]
+        self.assertIn("Wiedereinstieg nach Krankheit", sick["focus"])
+
+    def test_days_before_a_sickness_are_no_guess(self):
+        w = week(self.MON, {"sick": {"from": "2026-11-06"}}, today=date(2026, 11, 2))
+        self.assertNotIn("geschätzt", w["note"])
+
+    def test_days_after_an_open_sickness_are_marked_as_a_guess(self):
+        w = week(self.MON, {"sick": {"from": "2026-11-02"}}, today=self.WED)
+        self.assertIn("geschätzt", w["note"])
+        self.assertIn("Nur wenn du gesund bist", w["days"]["Samstag"]["focus"])
+        done = week(self.MON, {"sick": {"from": "2026-11-02", "to": "2026-11-04"}}, today=self.WED)
+        self.assertNotIn("geschätzt", done["note"])
+        self.assertNotIn("Nur wenn du gesund bist", done["days"]["Samstag"]["focus"])
+
+    def test_older_sickness_stays_a_pause_and_changes_nothing_later(self):
+        raw = {"sick": {"from": "2026-12-01", "to": "2026-12-02"}, "sickHistory": [{"from": "2026-11-03", "to": "2026-11-08"}, {"from": "kaputt"}]}
+        w = week(self.MON, raw)
+        for wd in ("Dienstag", "Samstag"):
+            self.assertEqual(units(w, wd), [])
+            self.assertIn("Krank", w["days"][wd]["focus"])
+        self.assertTrue(units(w, "Montag"))
+        items = {a["date"]: [i["kind"] for i in a["items"]] for a in pl.build_agenda(raw, date(2026, 11, 2))}
+        self.assertIn("krank", items["2026-11-05"])
+        ohne = {"sick": raw["sick"]}
+        for mon in (date(2026, 11, 30), date(2026, 12, 7), date(2027, 1, 11)):
+            self.assertEqual(week(mon, raw)["days"], week(mon, ohne)["days"])
+            self.assertEqual(week(mon, raw)["meta"]["targets"], week(mon, ohne)["meta"]["targets"])
+
+    def test_reported_and_taken_back_on_the_same_day_counts_as_never(self):
+        for key, extra in (("sick", {}), ("injury", {"area": "knie"})):
+            raw = {key: {"from": "2026-11-04", "to": "2026-11-03", **extra}}
+            self.assertEqual(week(self.MON, raw, today=self.WED), week(self.MON, {}, today=self.WED))
+
+    def test_last_day_of_an_injury_says_so(self):
+        w = week(self.MON, {"injury": {"area": "knie", "from": "2026-11-02", "to": "2026-11-04"}}, today=self.WED)
+        self.assertIn("ab morgen wieder Training", w["days"]["Mittwoch"]["focus"])
+        self.assertIn("kein Lauf", w["days"]["Dienstag"]["focus"])
+
+
+class FreeDayEvent(unittest.TestCase):
+    """Ganztaegiger Termin der Art "frei" = Ruhetag, genau wie settings.restDays."""
+    MON = date(2026, 11, 2)
+    EV = {"date": "2026-11-08", "title": "Ausflug", "kind": "frei"}
+
+    def test_same_week_as_with_rest_days(self):
+        a, b = week(self.MON, {"events": [self.EV]}), week(self.MON, {"settings": {"restDays": ["2026-11-08"]}})
+        self.assertEqual({wd: [u["name"] for u in d["units"]] for wd, d in a["days"].items()}, {wd: [u["name"] for u in d["units"]] for wd, d in b["days"].items()})
+        self.assertEqual(units(a, "Sonntag"), [])
+        self.assertIn("Ruhetag", a["days"]["Sonntag"]["focus"])
+        self.assertTrue(any("Langer Lauf" in [u["name"] for u in d["units"]] for d in a["days"].values()))
+
+    def test_title_stays_and_no_double_entry(self):
+        items = next(x["items"] for x in pl.build_agenda({"events": [self.EV]}, self.MON) if x["date"] == "2026-11-08")
+        self.assertEqual([(i["kind"], i["title"]) for i in items], [("frei", "Ausflug")])
+
+    def test_with_a_time_it_is_a_normal_appointment(self):
+        w = week(self.MON, {"events": [dict(self.EV, start="10:00", end="11:00")]})
+        self.assertTrue(units(w, "Sonntag"))
+
+
+class DepartFields(unittest.TestCase):
+    MON = date(2026, 11, 2)
+
+    def test_depart_and_travel_time_per_day(self):
+        raw = {"shifts": {"2026-11-02": [{"start": "07:00", "end": "13:00"}]},
+               "events": [{"date": "2026-11-03", "title": "Zahnarzt", "kind": "termin", "start": "10:00", "end": "11:00", "travelMin": 20},
+                          {"date": "2026-11-04", "title": "Webinar", "kind": "schule", "start": "10:00", "end": "11:00", "travelMin": 0}]}
+        w = week(self.MON, raw)
+        for days in (w["days"], pl.compact_week(w)["days"]):
+            self.assertEqual((days["Montag"]["depart"], days["Montag"]["travelMin"]), ("05:30", 75))
+            self.assertEqual((days["Dienstag"]["depart"], days["Dienstag"]["travelMin"]), ("09:25", 20))
+            for wd in ("Mittwoch", "Donnerstag"):
+                self.assertNotIn("depart", days[wd])
+        self.assertIn("Abfahrt 05:30", w["days"]["Montag"]["focus"])
+
+    def test_travel_time_is_readable(self):
+        self.assertEqual([pl.fmt_travel(m) for m in (75, 60, 45, 0, 125)], ["1 h 15 min", "1 h", "45 min", "0 min", "2 h 5 min"])
+
+
+class FixedWeeks(unittest.TestCase):
+    """Fest vereinbarte Wochen (runOverrides): unveraendert, solange nichts eingestellt ist - Rueckmeldung und Regler wirken trotzdem."""
+    MON = date(2027, 1, 18)
+    AGREED = {"runDays": 4, "reps": 5, "thrMin": 15, "deload": False, "z2Km": 8, "longKm": 20, "b2bKm": 12}
+
+    def params(self, mon=None, agreed=None, deload=None, events=None, **settings):
+        mon = mon or self.MON
+        raw = {"runOverrides": {pl.iso(mon): agreed or self.AGREED}, "settings": {"planMode": "allrounder", "raceDate": "2027-09-26", **settings}, "events": events or []}
+        if deload:
+            raw["deload"] = {pl.iso(mon): {"active": True}}
+        return pl.week_params(mon, pl.normalize_inputs(raw))
+
+    def pick(self, p):
+        return p["longKm"], p["z2Km"], p["b2bKm"], p["intervalReps"], p["thresholdMin"]
+
+    def test_unchanged_without_input(self):
+        self.assertEqual(self.pick(self.params()), (20, 8, 12, 5, 15))
+        self.assertEqual(self.pick(self.params(runScalePct=100)), (20, 8, 12, 5, 15))
+
+    def test_heavy_legs_feedback_makes_the_week_lighter(self):
+        self.assertEqual(self.pick(self.params(deload=True)), (17, 7, 10, 4, 13))
+
+    def test_minimums(self):
+        small = {"longKm": 6, "z2Km": 4, "reps": 3, "thrMin": 8}
+        self.assertEqual(self.pick(self.params(agreed=small, deload=True)), (6, 4, 0, 3, 8))
+        none = {"longKm": 10, "z2Km": 5, "reps": 0, "thrMin": 0}
+        self.assertEqual(self.pick(self.params(agreed=none, deload=True))[3:], (0, 0))
+
+    def test_not_in_a_race_week(self):
+        race = [{"date": "2027-01-23", "title": "Test Backyard", "kind": "termin", "start": "10:00", "end": "20:00"}]
+        self.assertEqual(self.pick(self.params(deload=True, events=race)), (20, 8, 12, 5, 15))
+        mon = date(2027, 9, 20)
+        self.assertEqual(self.params(mon=mon, deload=True)["longKm"], self.params(mon=mon)["longKm"])
+
+    def test_volume_switch_and_own_cap(self):
+        self.assertEqual(self.pick(self.params(runScalePct=80))[:3], (16, 6.5, 9.5))
+        self.assertEqual(self.pick(self.params(runScalePct=120))[:3], (24, 9.5, 14.5))
+        self.assertEqual(self.params(longRunMaxKm=15)["longKm"], 15)
+        self.assertEqual(self.params(agreed=dict(self.AGREED, longKm=40))["longKm"], 40)       # Standard-Obergrenze kuerzt nichts Vereinbartes
+
+    def test_flag(self):
+        raw = {"runOverrides": {pl.iso(self.MON): self.AGREED}}
+        self.assertIs(week(self.MON, raw)["meta"]["fixed"], True)
+        self.assertNotIn("fixed", week(self.MON + timedelta(days=7), raw)["meta"])
 
 
 class UniAndShift(unittest.TestCase):

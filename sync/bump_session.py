@@ -1,41 +1,31 @@
 """
-Wird von .github/workflows/logout-login.yml aufgerufen, wenn der Owner in
-der App bei einem Nutzer auf "Abmelden" klickt. Erhoeht sessionVersion in
-data/auth-config.json um 1 - dadurch verwirft die App beim naechsten Laden
-die gespeicherte Sitzung dieses Nutzers und verlangt eine erneute Anmeldung.
-Das Passwort selbst bleibt gueltig, der Nutzer kann sich sofort wieder
-einloggen.
+Meldet einen Login auf allen Geraeten ab. Wird von .github/workflows/logout-login.yml
+aufgerufen ("Ueberall abmelden" im Logins-Tab). Erhoeht sessionVersion in
+data/auth-config.json - dadurch verwirft die App beim naechsten Laden die
+gespeicherte Sitzung und verlangt eine neue Anmeldung. Das Passwort gilt weiter.
 """
 
-import json
 import os
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
-AUTH_CONFIG_PATH = ROOT / "data" / "auth-config.json"
+import login_config as lc
 
 
-def main():
-    username = os.environ.get("LOGOUT_USERNAME", "").strip().lower()
-    if not username:
-        print("LOGOUT_USERNAME fehlt.")
-        sys.exit(1)
-
-    with open(AUTH_CONFIG_PATH, "r", encoding="utf-8") as f:
-        config = json.load(f)
-
-    entry = config.get("users", {}).get(username)
+def main() -> int:
+    name = os.environ.get("LOGOUT_USERNAME", "").strip().lower()
+    if not lc.valid_name(name):
+        print("LOGOUT_USERNAME fehlt oder ist kein gueltiger Name.")
+        return 1
+    config = lc.load_config()
+    entry = lc.get_user(config, name)
     if not entry:
-        print(f"Nutzer '{username}' existiert nicht (nichts zu tun).")
-        return
-
-    entry["sessionVersion"] = entry.get("sessionVersion", 0) + 1
-    with open(AUTH_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
-
-    print(f"Sitzung von '{username}' invalidiert (sessionVersion={entry['sessionVersion']}).")
+        print("Diesen Login gibt es nicht (nichts zu tun).")
+        return 0
+    entry["sessionVersion"] = int(entry.get("sessionVersion") or 0) + 1
+    lc.save_config(config)
+    print("Abgemeldet: alle Geraete muessen sich neu anmelden.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

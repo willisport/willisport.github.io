@@ -1,14 +1,16 @@
 /* ---------------------------------------------------------------------------
-   Farbthemen: Hell/Dunkel/Automatisch, Hintergrundton, Akzentfarbe, Eckenradius, ruhiger Modus.
-   Wird im <head> geladen, damit die Farben vor dem ersten Zeichnen stehen (kein Aufblitzen).
+   Aussehen: Design (schlicht/klassisch), Hell/Dunkel/Automatisch, Hintergrundton, Akzentfarbe, Ecken,
+   Schriftgroesse, ruhiger Modus.
+   Wird im <head> geladen, damit alles vor dem ersten Zeichnen steht (kein Aufblitzen).
    Speichert im selben Schluessel wie js/settings.js (willi_fx_v1); nur auf diesem Geraet.
-   Der Standard (dunkel, blau) laesst die Seite voellig unveraendert (kein Stil wird gesetzt).
+   Schlicht (css/plain.css) arbeitet nur mit den Farbvariablen von hier; Klassisch behaelt den Glanz (css/glow.css, css/theme.css).
    --------------------------------------------------------------------------- */
 (function () {
   "use strict";
 
   const KEY = "willi_fx_v1";
-  const DEF = { mode: "dark", accent: "#0a84ff", tone: "blau", hue: 213, radius: "normal", calm: false };
+  const DEF = { design: "plain", size: "normal", mode: "dark", accent: "#0a84ff", tone: "blau", hue: 213, radius: "normal", calm: false };
+  const SIZES = { normal: 1, gross: 1.1, riesig: 1.2 };
 
   const TONES = [
     { id: "blau", name: "Blau-Grau", h: 213, s: 30 },
@@ -58,57 +60,81 @@
   }
   const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s)}% ${l}%)`;
 
+  /* Lesbarkeit (WCAG): Leuchtdichte und Kontrast */
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v * (1 - t) + b[i] * t));
+  const WHITE = [255, 255, 255], BLACK = [0, 0, 0], NIGHT = [16, 21, 28];
+  /** Akzentfarbe so weit abdunkeln/aufhellen, bis sie auf dem Grund lesbar ist */
+  function readable(rgb, ground, toward, min) {
+    for (let t = 0; t <= 0.9; t += 0.04) { const c = mix(rgb, toward, t); if (contrast(c, ground) >= min) return c; }
+    return toward;
+  }
+
   function isDefault(st) {
-    return st.mode === DEF.mode && String(st.accent).toLowerCase() === DEF.accent && st.tone === DEF.tone && !st.calm && st.radius === DEF.radius;
+    return st.design === "classic" && st.mode === DEF.mode && String(st.accent).toLowerCase() === DEF.accent && st.tone === DEF.tone && !st.calm && st.radius === DEF.radius;
   }
 
   const CLEAR = ["--ink", "--surface-1", "--surface-2", "--surface-3", "--border", "--border-soft", "--text", "--text-dim", "--muted",
-    "--accent", "--acc-rgb", "--acc2-rgb", "--acc3-rgb", "--r-sm", "--r-md", "--r-lg", "--shadow-card", "--on-accent"];
+    "--accent", "--acc-rgb", "--acc2-rgb", "--acc3-rgb", "--r-sm", "--r-md", "--r-lg", "--shadow-card", "--on-accent", "--accent-fill", "--sky-400", "--text-scale"];
+
+  /** Farbe der Statusleiste am Handy passend zum Hintergrund */
+  function paintBar(color) { const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", color); }
 
   function apply(partial) {
     const st = Object.assign({}, DEF, read(), partial || {});
     const root = document.documentElement;
+    const plain = st.design !== "classic";
     CLEAR.forEach(k => root.style.removeProperty(k));
     root.classList.remove("th-on", "th-light", "th-calm");
-    if (isDefault(st)) { root.style.colorScheme = ""; return st; }
+    root.dataset.design = plain ? "plain" : "classic";
+    if (SIZES[st.size] > 1) root.style.setProperty("--text-scale", String(SIZES[st.size]));
+    if (isDefault(st)) { root.style.colorScheme = ""; paintBar("#0b1016"); return st; }
 
     let light = st.mode === "light";
     if (st.mode === "auto") light = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
     const tone = st.tone === "custom" ? { h: Number(st.hue) || 0, s: 30 } : (TONES.find(t => t.id === st.tone) || TONES[0]);
-    const [h, s] = [tone.h, tone.s];
+    const [h, s] = [tone.h, plain ? tone.s * 0.55 : tone.s];      // schlicht: fast neutrale Flaechen
     const set = (k, v) => root.style.setProperty(k, v);
 
     if (light) {
       set("--ink", hsl(h, s * 0.75, 95)); set("--surface-1", hsl(h, s * 0.5, 99)); set("--surface-2", hsl(h, s * 0.6, 96));
       set("--surface-3", hsl(h, s * 0.6, 90));
       set("--border", "rgba(20, 30, 50, 0.14)"); set("--border-soft", "rgba(20, 30, 50, 0.08)");
-      set("--text", hsl(h, 30, 10)); set("--text-dim", hsl(h, 20, 24)); set("--muted", hsl(h, 12, 40));
+      set("--text", hsl(h, 30, 10)); set("--text-dim", hsl(h, 20, 24)); set("--muted", hsl(h, 12, 36));
       set("--shadow-card", "0 1px 0 rgba(255,255,255,.7) inset, 0 8px 24px rgba(30, 45, 80, 0.10)");
+      if (plain) set("--surface-1", "#ffffff");
       root.classList.add("th-light");
     } else {
       const o = tone.oled;
       set("--ink", hsl(h, s, o ? 2 : 7)); set("--surface-1", hsl(h, s, o ? 6 : 11)); set("--surface-2", hsl(h, s, o ? 10 : 15));
       set("--surface-3", hsl(h, s, o ? 15 : 20));
-      set("--muted", hsl(h, Math.min(14, s), 62)); set("--text-dim", hsl(h, Math.min(16, s), 82));
+      set("--muted", hsl(h, Math.min(14, s), 65)); set("--text-dim", hsl(h, Math.min(16, s), 82));
     }
     root.style.colorScheme = light ? "light" : "dark";
 
     const acc = String(st.accent || DEF.accent);
     const [r, g, b] = hexToRgb(acc);
-    const [ah, as, al] = rgbToHsl(r, g, b);
+    const [ah, as] = rgbToHsl(r, g, b);
     set("--accent", acc); set("--acc-rgb", `${r} ${g} ${b}`);
     set("--acc2-rgb", hslToRgb(ah + 48, Math.max(as, 55), 62).join(" "));
     set("--acc3-rgb", hslToRgb(ah - 62, Math.max(as, 55), 58).join(" "));
-    set("--on-accent", al > 66 ? "#10151c" : "#ffffff");
+    // Text auf der Akzentfarbe: helle Farben bekommen dunkle Schrift, die anderen werden fuer weisse Schrift leicht abgedunkelt
+    const darkInk = contrast(WHITE, [r, g, b]) < 2.6;
+    set("--on-accent", darkInk ? "#10151c" : "#ffffff");
+    set("--accent-fill", `rgb(${(darkInk ? readable([r, g, b], NIGHT, WHITE, 4.6) : readable([r, g, b], WHITE, BLACK, 4.6)).join(" ")})`);
+    // Text in der Akzentfarbe (Links, aktive Menuepunkte)
+    set("--sky-400", `rgb(${(light ? readable([r, g, b], [240, 243, 248], BLACK, 5.6) : readable([r, g, b], [38, 46, 58], WHITE, 5.6)).join(" ")})`);
 
     const rr = RADII[st.radius] || RADII.normal;
     if (st.radius && st.radius !== "normal") { set("--r-sm", rr[0] + "px"); set("--r-md", rr[1] + "px"); set("--r-lg", rr[2] + "px"); }
     if (st.calm) root.classList.add("th-calm");
-    root.classList.add("th-on");
+    if (!plain) root.classList.add("th-on");                       // der Glanz des klassischen Designs in der gewaehlten Farbe
+    paintBar(root.style.getPropertyValue("--ink").trim() || "#0b1016");
     return st;
   }
 
-  window.THEME = { TONES, ACCENTS, RADII, DEF, apply, isDefault };
+  window.THEME = { TONES, ACCENTS, RADII, SIZES, DEF, apply, isDefault };
   apply();
   try {
     const mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");

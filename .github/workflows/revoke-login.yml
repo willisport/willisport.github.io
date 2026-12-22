@@ -7,12 +7,14 @@ on:
         description: "Zu entfernender Benutzername"
         required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   revoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # data/auth-config.json speichern
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +24,7 @@ jobs:
 
       - name: Nutzer entfernen und pushen (mit Retry bei Konflikt)
         env:
-          REVOKE_USERNAME: ${{ github.event.inputs.username }}
+          REVOKE_USERNAME: ${{ github.event.inputs.username }}   # nur als Umgebungsvariable, das Skript prueft den Namen
         run: |
           git config user.name "basis-sync-bot"
           git config user.email "actions@users.noreply.github.com"
@@ -30,7 +32,7 @@ jobs:
             (cd sync && python revoke_login.py)
             git add data/auth-config.json
             if git diff --staged --quiet; then echo "Keine Aenderung noetig"; exit 0; fi
-            git commit -m "Login entfernt: ${{ github.event.inputs.username }}"
+            git commit -m "Login entfernt"
             if git push; then exit 0; fi
             echo "Push fehlgeschlagen, hole neuesten Stand und versuche erneut..."
             git reset --hard HEAD~1

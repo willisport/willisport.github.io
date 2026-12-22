@@ -11,7 +11,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: sync-data
+  group: telegram          # gleiche Gruppe wie der Telegram-Teil in sync.yml, aber NICHT "sync-data": dort wuerde ein
+                           # Lauf von hier einen wartenden Plan-Sync hinausdraengen
   cancel-in-progress: false
 
 jobs:
@@ -19,13 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main        # neuester Sende-Status, sonst kaeme eine Nachricht doppelt
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Abhaengigkeiten installieren
-        run: pip install -r sync/requirements.txt
+        run: pip install --quiet --disable-pip-version-check requests cryptography
 
       - name: Telegram-Nachrichten (Zeiten stellt Willi auf der Website ein)
         working-directory: sync
@@ -35,16 +38,6 @@ jobs:
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: python telegram_agenda.py auto
 
-      - name: Status committen
-        run: |
-          git config user.name "basis-sync-bot"
-          git config user.email "actions@users.noreply.github.com"
-          if [ -f data/telegram-state.json ]; then git add data/telegram-state.json; fi
-          git diff --staged --quiet && exit 0
-          git commit -m "Telegram-Status"
-          for i in 1 2 3 4 5; do
-            git push && exit 0
-            git fetch origin main
-            git rebase -X ours origin/main
-          done
-          git push
+      - name: Status committen (damit nichts doppelt gesendet wird)
+        if: ${{ !cancelled() }}
+        run: bash sync/commit_data.sh "Telegram-Status" data/telegram-state.json

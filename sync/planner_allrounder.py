@@ -21,12 +21,13 @@ Gleiche Slot-Logik wie der klassische Planer (Rad nuechtern vor der Schicht, Lae
 
 from __future__ import annotations
 
+import copy
 import itertools
 import re
 from datetime import timedelta
 
 import planner as pl
-from planner import (exercises_for, fmt_km, hint_bike, interval_total_min, min_to_hm, mk_unit, run_minutes,
+from planner import (bike_km, exercises_for, fmt_km, hint_bike, interval_km, interval_total_min, min_to_hm, mk_unit, run_minutes,
                      threshold_total_min, vo2_pace_text, vo2_rest_min)
 
 # Wunschtage (0 = Montag) je Einheit, in Reihenfolge der Vorliebe
@@ -60,7 +61,7 @@ HYBRID_BENEFIT = {
     "Bein-Ausdauer-Tag": "Muskelausdauer in den Beinen – du hältst das Tempo länger, wenn es schwer wird, und Vorder- und Rückseite werden gleich stark.",
     "Schulter/Arme": "baut Schulter und Arme gezielt auf – Kraft für Klimmzüge, Liegestütze und stabile Haltung beim Laufen.",
     "Mobility Beine": "hält Hüfte, Oberschenkel und Waden beweglich und beugt Verspannungen und Überlastung vor.",
-    "Oberkörper-EMOM": "durchblutet Schulter und Arme und hält die Athletik – in nur 15 Minuten, ohne die Beine zu belasten.",
+    "Oberkörper-EMOM": "durchblutet Schulter und Arme und hält die Athletik – in nur {min} Minuten, ohne die Beine zu belasten.",
     "Rad Zone 2": "Ausdauer-Grundlage ohne Aufprall; fördert Erholung und Fettstoffwechsel.",
     "Rad Zone 1": "locker bewegen, damit die Beine durchblutet und erholt werden.",
     "Stairmaster": "stärkt Gelenke und Muskulatur schonend – Ausdauerreiz ohne Aufprall, kräftigt Gesäß und Waden.",
@@ -72,15 +73,85 @@ HYBRID_BENEFIT = {
 }
 
 
+def treadmill_interval_km(reps: int, rep_min: int, total_min: int, vo2_kmh: float, z2_kmh: float) -> float:
+    """Gelaufene km der Laufband-Intervalle: 12 min einlaufen (9 -> 11 km/h), Intervalle, Pausen mit 7 km/h, den Rest auslaufen."""
+    rest = (reps - 1) * vo2_rest_min(rep_min)
+    cool = max(0, total_min - 12 - reps * rep_min - rest)
+    return (12 * 10 + reps * rep_min * vo2_kmh + rest * 7 + cool * z2_kmh) / 60
+
+
+def one_set_less(detail: str, exercises: list, why: str):
+    """Leichtere Einheit: je Uebung ein Satz weniger (nie unter 1) - in der Liste UND in den Zahlen der Beschreibung (4×30 -> 3×30,
+    4 Runden -> 3 Runden), damit nichts doppelt abgezogen wird. Ergebnis: (Beschreibung, Liste, Zusatzfelder der Einheit)."""
+    def less(m):
+        k, what = max(1, int(m.group(1)) - 1), m.group(2)
+        return str(k) + ({" Sätze": " Satz", " Runden": " Runde"}.get(what, what) if k == 1 else what)
+    exs = [{**e, "sets": max(1, int(e["sets"]) - 1)} if str(e.get("sets", "")).isdigit() else e for e in exercises]
+    intro = why[0].lower() + why[1:]
+    if exs == exercises:                                     # nichts abzuziehen (alles 1 Satz)
+        return f"{detail} · {intro}: Gewicht etwas runter", exercises, {}
+    detail = re.sub(r"(?<![\d–-])(\d+)(×(?=\d)| Sätze\b| Runden\b)", less, detail)
+    return (f"{detail} · {intro}: 1 Satz weniger je Übung (schon abgezogen), Gewicht etwas runter", exs,
+            {"setsNote": f"{why}: 1 Satz weniger, Gewicht etwas runter"})
+
+
+def one_block_less(detail: str, exercises: list):
+    """Ergo-Bloecke nach der Rueckmeldung "Beine schwer": ein harter Block weniger, in der Liste und in der Beschreibung."""
+    blocks = [k for k, e in enumerate(exercises) if re.match(r"Block \d+", e["name"])]
+    if len(blocks) < 3:
+        return detail, exercises, {}
+    n_ = len(blocks)
+    exs = [dict(e) for k, e in enumerate(exercises) if k != blocks[-1]]
+    exs[blocks[-2]]["rest"] = "-"
+    detail = (detail or "").replace(f"{n_} Blöcke", f"{n_ - 1} Blöcke").replace(f"–{n_} Puls", f"–{n_ - 1} Puls")
+    return detail, exs, {"setsNote": "Leichte Woche: 1 Block weniger"}
+
+
 class AllrounderPlanner(pl.Planner):
     def plan_week(self, monday, ctxs, params, today, carry=None):
-        st, lib = self.st, self.lib
+        """Laufband-Laeufe dauern nach dem angegebenen Tempo ein paar Minuten laenger als mit 6:06 min/km (snug = Plaetze mit der kuerzeren Dauer
+        suchen, die Minuten gehen dann vom Puffer nach dem Lauf ab). Kastenspruenge und EMOM an Arbeitstagen liegen wirklich im Studio (studio).
+        Beides darf Uhrzeiten verschieben, aber keine Einheit verdraengen und keinen Lauf und kein Krafttraining um mehr als eine Stunde schieben:
+        genommen wird der erste Versuch, in dem keine Einheit des Plans ohne beides fehlt (sonst der, dem am wenigsten fehlt)."""
         carry = carry if carry is not None else {}
+        if not self.st.get("hybridFrom"):
+            return self._plan_week(monday, ctxs, params, today, carry)
+
+        def attempt(snug, studio, ways=True):
+            c_, k_ = copy.deepcopy(ctxs), dict(carry)
+            res = self._plan_week(monday, c_, params, today, k_, snug, studio, ways)
+            return res, c_, k_, {(i, e["unit"]["name"]): (e["start"], e["unit"]["type"]) for i, items in res[0].items() for e in items}
+
+        def fits(old, new):
+            return old.keys() <= new.keys() and all(
+                s is None or (new[k][0] is not None and (abs(s - new[k][0]) <= 60 or k[1] in ("Plyometrie", "Oberkörper-EMOM") or typ == "core"))
+                for k, (s, typ) in old.items())
+        base, seen = attempt(True, False, ways=False)[3], []
+        for snug, studio in ((False, True), (True, True), (False, False), (True, False)):
+            seen.append(attempt(snug, studio))
+            if fits(base, seen[-1][3]):
+                break
+        else:
+            seen.append(min(seen, key=lambda t: len(base.keys() - t[3].keys())))
+        res, c_, k_, _ = seen[-1]
+        for ctx, new in zip(ctxs, c_):
+            ctx.__dict__.update(new.__dict__)
+        carry.clear()
+        carry.update(k_)
+        return res
+
+    def _plan_week(self, monday, ctxs, params, today, carry, snug=False, studio=False, ways=True):
+        st, lib = self.st, self.lib
         n = 7
         hybrid = bool(st.get("hybridFrom")) and pl.iso(monday) >= str(st["hybridFrom"])          # Hybrid-Wochenmuster ab hybridFrom
         alt_week = hybrid and (monday.isocalendar()[1] % 2 == 1)                                 # ungerade Kalenderwoche: Ergo-Bloecke + Bein-Ausdauer
         indoor = hybrid and bool(st.get("indoor")) and not params.get("outdoor")
+        z2_kmh, vo2_kmh = float(st.get("z2Kmh") or 9.0), float(st.get("vo2Kmh") or 13.5)         # Laufband-Tempo
         whole = (lambda x: float(int(x + 0.5))) if hybrid else (lambda x: x)           # Hybrid: nur ganze Kilometer, halbe werden aufgerundet
+
+        def z2_minutes(km):
+            """Dauer eines Zone-2-Laufs: auf dem Laufband nach dem angegebenen Tempo (z2Kmh), sonst mit 6:06 min/km."""
+            return int(round(km * 60 / z2_kmh)) if indoor else run_minutes(km)
         dates = [c.date for c in ctxs]
         placed = {i: [] for i in range(n)}
         roles: list[set] = [set() for _ in range(n)]
@@ -90,16 +161,22 @@ class AllrounderPlanner(pl.Planner):
         easy_only = [c.sick_return_level == "easy" for c in ctxs]
         level = [c.sick_return_level if isinstance(c.sick_return_level, float) else 1.0 for c in ctxs]
         pool = [i for i in range(n) if ctxs[i].kind != "krank" and not easy_only[i]]
+
+        def open_day(i, name):
+            """Ergaenzungen nie auf einen vergangenen Tag legen - ausser sie standen dort schon im Plan: dann sind sie damit vergeben."""
+            return dates[i] >= today or any(str(x).startswith(name) for x in (self.inputs.get("plannedBefore") or {}).get(pl.iso(dates[i])) or [])
         key_pool = [i for i in pool if level[i] >= 0.85]
         any_injury = any(c.injury_label for c in ctxs)
         phase = params["phase"]
         last_end = {i: None for i in range(n)}
 
-        def commit(i, unit, start, dur):
+        def commit(i, unit, start, dur, follow=True):
+            """follow=False: die naechsten Einheiten des Tages muessen nicht dahinter liegen (z. B. Spruenge kurz vor der Spaetschicht)."""
             placed[i].append({"unit": unit, "start": start, "dur": dur})
             if start is not None:
                 ctxs[i].allocate(start, dur)
-                last_end[i] = max(last_end[i] or 0, start + dur)
+                if follow:
+                    last_end[i] = max(last_end[i] or 0, start + dur)
 
         def tsuf(start, fasted=False):
             if start is None:
@@ -134,6 +211,53 @@ class AllrounderPlanner(pl.Planner):
                 start = c.shift_end + 20
                 return start if start + dur + c.travel <= st["dayEndMin"] + 30 else None
             return self.slot_run(c, dur)
+
+        def ensure_depart(i, begin):
+            """Studio vor der Spaetschicht: so frueh losfahren, dass er zum Beginn da ist (Fahrzeit + 10 min, auf 5 min abgerundet)."""
+            c = ctxs[i]
+            leave = (begin - c.travel - 10) // 5 * 5
+            if c.leave is None or leave >= c.leave:
+                return
+            c.allocate(leave, c.leave - leave)
+            c.leave = leave
+            c.depart = min(c.depart, leave) if c.depart is not None else leave
+            c.focus_prefix = re.sub(r"Abfahrt \d{2}:\d{2}( \(Studio vor der Schicht\))?", f"Abfahrt {min_to_hm(leave)} (Studio vor der Schicht)", c.focus_prefix, count=1)
+
+        home = {i: c.shift_end + c.travel for i, c in enumerate(ctxs) if at_work(i)}          # Rueckkehr nach der Schicht (mit Studio danach entsprechend spaeter)
+
+        def ensure_return(i, end):
+            """Studio nach der Fruehschicht: der Heimweg beginnt erst danach, die Zeit ist bis dahin belegt."""
+            c, back = ctxs[i], end + ctxs[i].travel
+            if back > home[i]:
+                c.allocate(home[i], back - home[i])
+                home[i] = back
+
+        def in_studio(i, start):
+            """Liegt dieser Beginn wirklich im Studio an der Arbeit? (vor der Spaetschicht nach der Ankunft, nach der Fruehschicht vor dem Heimweg)"""
+            c = ctxs[i]
+            if start is None:
+                return False
+            if is_late(i):
+                return c.leave is not None and c.leave + c.travel <= start < c.shift_start
+            return i in home and c.shift_end <= start < home[i]
+
+        def place_text(i, start):
+            return "" if not in_studio(i, start) else (" · im Studio direkt vor der Schicht" if is_late(i) else " · im Studio direkt nach der Schicht")
+
+        def studio_end(i):
+            """Wann die letzte Studio-Einheit nach der Fruehschicht fertig ist."""
+            return max([e["start"] + e["dur"] for e in placed[i] if in_studio(i, e["start"])] or [0]) or None
+
+        def after_shift_slot(i, dur):
+            """Kleine Einheit im Studio nach der Fruehschicht, hinter dem, was dort schon liegt - None, wenn dafuer keine Zeit ist."""
+            start = -(-max(ctxs[i].shift_end + 20, (studio_end(i) or 0) + 5) // 5) * 5
+            back = start + dur + ctxs[i].travel
+            if any(ctxs[i].shift_end <= b0 < start + dur for b0, _ in ctxs[i].busy):          # danach steht schon ein Termin an
+                return None
+            if back > st["dayEndMin"] + 30 or any(e["start"] is not None and start < e["start"] + e["dur"] and e["start"] < back and not in_studio(i, e["start"]) for e in placed[i]):
+                return None
+            ensure_return(i, start + dur)
+            return start
 
         fast_ramp = st.get("returnRamp") == "fast"      # Kraft bleibt normal, nur die Ausdauer steigt langsam
         forced = {}
@@ -654,7 +778,7 @@ class AllrounderPlanner(pl.Planner):
                 def el_score(i):
                     near_legs = any(abs(i - t_) == 1 for t_ in (legs_day, endu_day) if t_ is not None)
                     return ctxs[i].largest_window() / 100 - (30 if i in easy_days else 0) - (12 if i in upper_days else 0) - (40 if near_legs else 0)
-                el_c = [i for i in pool if i not in taken_ and level[i] >= 0.85 and dates[i] >= today and work_ok(ctxs[i])
+                el_c = [i for i in pool if i not in taken_ and level[i] >= 0.85 and open_day(i, "Ergo-Blöcke (leicht)") and work_ok(ctxs[i])
                         and (i + 1) not in (li, ii) and (i - 1) != ii]
                 if el_c:
                     el_day = max(el_c, key=el_score)
@@ -662,14 +786,14 @@ class AllrounderPlanner(pl.Planner):
                     roles[el_day].add("ergo_light")
 
         # ---------------------------------------------------------------- 7. Studio direkt nach der Schicht
-        gym_start = {}
+        gym_start, gym_block = {}, {}
         # Beine ergaenzend: knieschonende Zusatz-Beinkraft nach Push/Pull, max. 2x pro Woche, nie direkt vor/nach schweren Beinen oder vor harten Laeufen
         acc_dur = int((lib.get("legAccessory") or {}).get("durationMin") or 25)
         acc_days: set = set()
         if st.get("legAccessory") and phase == "aufbau" and not light_week and not params.get("skipHeavy"):
             taken: list[int] = []
             for d in sorted(list(push_days) + list(pull_days)):
-                ok = (not ctxs[d].no_legs and not ctxs[d].no_gym and dates[d] >= today and level[d] >= 0.85
+                ok = (not ctxs[d].no_legs and not ctxs[d].no_gym and open_day(d, "Beine ergänzend") and level[d] >= 0.85
                       and (legs_day is None or abs(d - legs_day) > 1)
                       and (d + 1) not in hard_days and all(abs(d - t) >= 2 for t in taken))
                 gap = carry_gap("Legs", d)
@@ -688,33 +812,22 @@ class AllrounderPlanner(pl.Planner):
             if dates[d] in pre_minis and kind in ("Push", "Pull"):
                 names_ = [n for n in pre_minis[dates[d]] if n in pre_durs]
                 pre_total = sum(pre_durs[n] for n in names_) + 5 * len(names_)
+            gym_block[d] = block
             gym_start[d] = gym_slot(d, block + pre_total)
             if gym_start[d] is not None and pre_total:
                 gym_start[d] += pre_total                               # Krafttraining beginnt nach den Mini-Einheiten
                 premini_total[d] = pre_total
-            if is_late(d) and gym_start[d] is not None:
-                c = ctxs[d]
-                new_dep = gym_start[d] - premini_total.get(d, 0) - c.travel - 10                   # frueher losfahren, damit das Studio vor der Schicht passt
-                if c.depart is not None and new_dep < c.depart:
-                    c.allocate(new_dep, c.depart - new_dep)
-                    c.focus_prefix = re.sub(r"Abfahrt \d{2}:\d{2}", f"Abfahrt {min_to_hm(new_dep)} (Studio vor der Schicht)", c.focus_prefix)
-                    c.depart = new_dep
-                else:                                                   # Abfahrt war durch einen frueheren Termin schon frueher blockiert: nur den Hinweistext korrigieren
-                    m = re.search(r"Abfahrt (\d{2}):(\d{2})", c.focus_prefix)
-                    if m and new_dep < int(m.group(1)) * 60 + int(m.group(2)):
-                        c.focus_prefix = re.sub(r"Abfahrt \d{2}:\d{2}", f"Abfahrt {min_to_hm(new_dep)} (Studio vor der Schicht)", c.focus_prefix)
-            if at_work(d) and gym_start[d] is not None:
-                c = ctxs[d]
-                extra = (gym_start[d] + block + c.travel) - c.return_
-                if extra > 0:
-                    c.allocate(c.return_, extra)       # Heimweg verschiebt sich um die Studio-Zeit
+            if gym_start[d] is not None and is_late(d):
+                ensure_depart(d, gym_start[d] - premini_total.get(d, 0))
+            if gym_start[d] is not None and at_work(d):
+                ensure_return(d, gym_start[d] + block)
 
         # ---------------------------------------------------------------- Plyometrie: 2x pro Woche auf frischen Beinen (EMOM-/Arbeitstage ohne Beintag, ohne harte Einheit)
         plyo_days: list[int] = []
         if (hybrid and st.get("plyoFrom") and pl.iso(monday) >= str(st["plyoFrom"]) and phase != "wettkampf" and params.get("bWeek") != 1
                 and not params.get("skipHeavy") and not params.get("outdoor")):
             banned_ = {d for d in (legs_day, endu_day, li, ii, ti) if d is not None}
-            pc = [d for d in range(n) if d in pool and d not in banned_ and not ctxs[d].no_hard and level[d] >= 0.85 and dates[d] >= today]
+            pc = [d for d in range(n) if d in pool and d not in banned_ and not ctxs[d].no_hard and level[d] >= 0.85 and open_day(d, "Plyometrie")]
             want_p = int(st.get("plyoPerWeek") or 2)
             best_p = None
             for k_ in range(min(want_p, len(pc)), 0, -1):
@@ -728,6 +841,12 @@ class AllrounderPlanner(pl.Planner):
                     break
             plyo_days = best_p[1] if best_p else []
 
+        # Spruenge der Woche: erst nur Seil, spaeter mit Kasten, dann Ausfallschritte
+        wk_in = max(0, (monday - pl.parse_date(st["plyoFrom"])).days // 7) if plyo_days else 0
+        gentle = params["deload"] or light_week or params.get("bWeek") == 2
+        plyo_box = bool(plyo_days) and wk_in >= 2 and not gentle
+        plyo_dur = 6 if not plyo_box else (9 if wk_in < 8 else 10)
+
         # ---------------------------------------------------------------- Einheiten je Tag
         core_home_day = None
         core_gym_day = None
@@ -737,9 +856,9 @@ class AllrounderPlanner(pl.Planner):
         want_core = max(0, want_core - forced_core)               # ausdruecklich gewuenschtes Core an einem Tag zaehlt zu den Core-Einheiten der Woche
         if want_core >= 1 and phase != "wettkampf":
             # Studio-Core: an einem Studio-Tag (Pull bevorzugt), direkt hinter der Einheit
-            gym_days = [d for d in list(pull_days) + list(push_days) + ([arms_day] if arms_day is not None else []) if not ctxs[d].no_core and dates[d] >= today]    # nie auf einen vergangenen Tag
+            gym_days = [d for d in list(pull_days) + list(push_days) + ([arms_day] if arms_day is not None else []) if not ctxs[d].no_core and open_day(d, "Core")]
             # Core zu Hause: Tag ohne Studio und ohne harte Einheit
-            cands = [i for i in pool if i not in gym_start and i not in hard_days and not ctxs[i].no_core and level[i] >= 0.7 and dates[i] >= today]
+            cands = [i for i in pool if i not in gym_start and i not in hard_days and not ctxs[i].no_core and level[i] >= 0.7 and open_day(i, "Core")]
             # Regel: die beiden Core-Einheiten liegen mindestens 3 Tage auseinander (Bauch/Rumpf brauchen Erholung), sonst 2 Tage
             core_gym_day = None
             for min_gap in (3, 2, 0):
@@ -759,6 +878,42 @@ class AllrounderPlanner(pl.Planner):
             if pl.iso(monday) in (st.get("coreStudioOffWeeks") or []):
                 core_gym_day = None                          # diese Woche kein Core im Studio (Core zu Hause bleibt)
 
+        # ---------------------------------------------------------------- Abfahrt und Heimweg an Studio-Tagen (die Tage stehen jetzt fest)
+        if ways and core_gym_day is not None and is_late(core_gym_day) and gym_start.get(core_gym_day) is not None:
+            # Core direkt nach der Kraft: vor der Spaetschicht muss beides fertig sein (10 min vorher), sonst reicht das Core in die Schicht
+            d, core_min = core_gym_day, int((lib.get("coreHybrid" if hybrid else "coreGym") or {}).get("durationMin") or 15)
+            s_ = min(gym_start[d], (ctxs[d].shift_start - 10 - core_min - 5 - gym_block[d]) // 5 * 5)
+            if s_ - premini_total.get(d, 0) - ctxs[d].travel - 15 >= max(st["dayStartMin"], 9 * 60):
+                gym_start[d] = s_
+                ensure_depart(d, s_ - premini_total.get(d, 0))
+        ergo_start = {}
+        ergo_dur = {i: 45 if i in ergo_light_days else int((lib.get("ergoBlocks") or {}).get("durationMin") or 55)
+                    for i in ergo_light_days | ({ti} if ti is not None and hybrid else set())}
+        for i, dur_ in ergo_dur.items():
+            ergo_start[i] = gym_slot(i, dur_)
+            if ways and ergo_start[i] is not None and gym_start.get(i) is not None and (is_late(i) or at_work(i)):      # zwei Studio-Einheiten am selben Tag: hintereinander statt gleichzeitig
+                s_ = gym_start[i] - 5 - dur_ if is_late(i) else gym_start[i] + gym_block[i] + 5 + (20 if i == core_gym_day else 0)
+                if (s_ - ctxs[i].travel - 15 >= max(st["dayStartMin"], 9 * 60)) if is_late(i) else (s_ + dur_ + ctxs[i].travel <= st["dayEndMin"] + 30):
+                    ergo_start[i] = s_
+            if ways and ergo_start[i] is not None and is_late(i):
+                ensure_depart(i, ergo_start[i])
+            if ways and ergo_start[i] is not None and at_work(i):
+                ensure_return(i, ergo_start[i] + dur_)
+        plyo_start = {}
+        if studio:                                                   # Kasten gibt es nur im Studio: vor der Spaetschicht rechtzeitig losfahren, nach der Fruehschicht dort bleiben
+            for d in plyo_days:
+                if is_late(d) and plyo_box:
+                    s_ = (min(gym_start.get(d) or ctxs[d].shift_start - 20, ctxs[d].shift_start - 20) - plyo_dur) // 5 * 5
+                    if s_ - ctxs[d].travel - 15 >= max(st["dayStartMin"], 9 * 60):
+                        plyo_start[d] = s_
+                        ensure_depart(d, s_)
+            for d in range(n):
+                extra = (plyo_dur + 5 if d in plyo_days else 0) + (int((lib.get("upperEmom1") or {}).get("durationMin") or 15) + 5 if d in upper_days else 0)
+                if extra and at_work(d):
+                    ensure_return(d, max(ctxs[d].shift_end + 15, home[d] - ctxs[d].travel) + extra)
+        for i in home if ways else ():
+            ctxs[i].free_after_busy[home[i]] = True                  # nach dem Heimkommen erst durchatmen, wie nach jeder Schicht
+
         for i, ctx in enumerate(ctxs):
             if ctx.kind == "krank":
                 continue
@@ -766,8 +921,8 @@ class AllrounderPlanner(pl.Planner):
             if easy_only[i]:
                 start = self.slot_fasted(ctx, 30) or self.slot_bike_pm(ctx, 30)
                 commit(i, mk_unit("Rad Zone 1 (locker)", "rad", "pflicht",
-                                  f"30 min, ganz entspannt – Wiedereinstieg nach der Krankheit{tsuf(start)}", 30,
-                                  matchHint=hint_bike()), start, 30)
+                                  f"30 min, ganz entspannt – Wiedereinstieg nach der {ctx.back_from}{tsuf(start)}", 30,
+                                  plannedKm=bike_km(30), matchHint=hint_bike()), start, 30)
             r = roles[i]          # Wiedereinstiegstag: nur Rad Zone 1 - plus Push/Pull, wenn ausdruecklich gewuenscht (gymForce)
 
             # ---- Ausdauer
@@ -779,28 +934,31 @@ class AllrounderPlanner(pl.Planner):
                 commit(i, mk_unit("Backyard-Simulation", "lauf", "pflicht",
                                   f"{fmt_km(laps * lap_km)} km · {laps} Runden à {fmt_km(lap_km)} km, jede volle Stunde ein Start, locker (Zone 2, 130–140 bpm) · "
                                   f"in den Pausen essen/trinken wie am Renntag, Schuhe und Verpflegung testen{tsuf(start)}", dur,
-                                  keySession=True,
+                                  keySession=True, plannedKm=round(laps * lap_km, 1),
                                   matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(4, round(lap_km * 0.8)))}),
                        start, dur)
             elif "long_run" in r:
                 km = whole(long_km) if lvl >= 1 else max(6.0, whole(round(long_km * lvl * 2) / 2))
-                dur = run_minutes(km) + 10
+                run_min = z2_minutes(km)
+                dur = (run_minutes(km) if snug else run_min) + 10
                 start = self.slot_long(ctx, dur)
                 commit(i, mk_unit("Langer Lauf", "lauf", "pflicht",
-                                  f"{fmt_km(km)} km · Zone 2 (130–140 bpm){tsuf(start)}, nach dem Frühstück", run_minutes(km),
-                                  keySession=True,
+                                  f"{fmt_km(km)} km · Zone 2 (130–140 bpm){tsuf(start)}{pl.after_breakfast(start)}", run_min,
+                                  keySession=True, plannedKm=km,
                                   matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(4, round(km * 0.8)))}),
                        start, dur)
             elif "threshold" in r and hybrid:
                 eb = lib.get("ergoBlocks") or {}
                 dur = int(eb.get("durationMin") or 55)
-                start = gym_slot(i, dur) or self.slot_run(ctx, dur)
+                start = ergo_start.get(i) or self.slot_run(ctx, dur)
                 if start is None:
                     note_missing("Schwellentraining")
                 else:
-                    where = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else " · im Studio")
-                    commit(i, mk_unit("Ergo-Blöcke (Rudern/SkiErg)", "rad", "pflicht", f"{eb.get('detail')}{where}{tsuf(start)}", dur,
-                                      keySession=True, exercises=exercises_for(lib, "ergoBlocks"),
+                    e_detail, e_exs, e_note = eb.get("detail"), exercises_for(lib, "ergoBlocks"), {}
+                    if params["deload"]:
+                        e_detail, e_exs, e_note = one_block_less(e_detail, e_exs)
+                    commit(i, mk_unit("Ergo-Blöcke (Rudern/SkiErg)", "rad", "pflicht", f"{e_detail}{place_text(i, start) or ' · im Studio'}{tsuf(start)}", dur,
+                                      keySession=True, exercises=e_exs, **e_note,
                                       matchHint={"activityTypes": ["rowing", "indoor_rowing", "cardio", "fitness_equipment", "other"]}), start, dur)
             elif "threshold" in r:
                 w = thr if lvl >= 0.85 else max(8, int(round(thr * 0.7)))
@@ -811,7 +969,7 @@ class AllrounderPlanner(pl.Planner):
                                   f"({int(round(self.tg['thrLo'] / self.tg['ftpW'] * 100))}–100 % deiner FTP von {self.tg['ftpW']} W"
                                   + (f", HF ca. {self.tg['thrHr'][0]}–{self.tg['thrHr'][1]} bpm" if self.tg["thrHr"] else "")
                                   + f", „kontrolliert unbequem“) · 5 min locker dazwischen · 10 min ausrollen{tsuf(start)}, nicht nüchtern",
-                                  dur, keySession=True, matchHint=hint_bike()), start, dur)
+                                  dur, keySession=True, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             elif "intervals" not in r and "easy_run" not in r and "ergo_light" not in r and not easy_only[i]:
                 # taegliches Rad: nuechtern am Morgen, sonst nach Feierabend
                 if ctx.bike_easy:
@@ -819,7 +977,7 @@ class AllrounderPlanner(pl.Planner):
                     start = self.slot_fasted(ctx, dur) or self.slot_bike_pm(ctx, dur)
                     commit(i, mk_unit("Rad Zone 1 (locker)", "rad", "ergaenzung",
                                       f"{dur} min, ganz entspannt (nur wenn schmerzfrei){tsuf(start, start is not None and start < 11 * 60)}", dur,
-                                      matchHint=hint_bike()), start, dur)
+                                      plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
                 else:
                     dur = params["bikeMin"] if lvl >= 0.7 else min(45, params["bikeMin"])
                     start = self.slot_fasted(ctx, dur)
@@ -830,17 +988,18 @@ class AllrounderPlanner(pl.Planner):
                         hr_cap = (self.st.get("bikeHrCap") or {}).get(ctx.date.isoformat())
                         load_txt = f"Puls max. {hr_cap}, Watt egal" if hr_cap else f"{self.tg['z2Watt']} W"
                         commit(i, mk_unit("Rad Zone 2", "rad", "pflicht",
-                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, matchHint=hint_bike()), start, dur)
+                                          f"{load_txt} · {dur} min{tsuf(start, fasted)}", dur, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             if "ergo_light" in r:
                 edur = 45
-                estart = gym_slot(i, edur) or self.slot_run(ctx, edur)
+                estart = ergo_start.get(i) or self.slot_run(ctx, edur)
                 if estart is not None:
-                    ewhere = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else " · im Studio")
+                    ewhere = place_text(i, estart) or " · im Studio"
                     commit(i, mk_unit("Ergo-Blöcke (leicht)", "rad", "pflicht",
                                       f"10 min locker · 4 × 5 min im Wechsel Rudern und SkiErg, je 1 min Pause · Puls 140–150, nichts erzwingen (ruhige Woche) · 5 min locker{ewhere}{tsuf(estart)}",
                                       edur, exercises=[{"name": "Einrollen locker", "sets": 1, "reps": "10 min", "rest": "-"},
                                                        {"name": "Rudern / SkiErg im Wechsel (Puls 140–150)", "sets": 4, "reps": "5 min", "rest": "1 min"},
                                                        {"name": "Ausrollen locker", "sets": 1, "reps": "5 min", "rest": "-"}],
+                                      setsNote="Leichte Einheit: 4 Blöcke, Puls 140–150",
                                       matchHint={"activityTypes": ["rowing", "indoor_rowing", "cardio", "fitness_equipment", "other"]}), estart, edur)
             if "intervals" in r:
                 rp = reps if lvl >= 0.85 else max(3, reps - 1)
@@ -854,16 +1013,20 @@ class AllrounderPlanner(pl.Planner):
                 if hill_n:
                     dur = 45 + hill_n * 4                         # 3 km hin (ca. 20 min), Wiederholungen, 3 km zurueck (ca. 20 min)
                 start = self.slot_run(ctx, dur, after=(last_end[i] + 10) if last_end[i] else None)
+                vkm = interval_km(rp, vm)                         # gelaufene km der ganzen Einheit (mit Ein-/Auslaufen und Trabpausen)
                 if hill_n:
+                    vkm = 6 + hill_n * 0.4                        # 3 km hin, 3 km zurueck, je Wiederholung ca. 200 m hoch und wieder runter
                     text = (f"3 km locker zum Hügel (Puls 130–140) · {hill_n}× bergauf, je 60–90 s zügig und kontrolliert (Puls 160–172, nicht sprinten) · "
                             f"runter locker traben oder gehen · danach 3 km locker zurück{tsuf(start)}, nicht nüchtern")
                 elif track_reps:
+                    vkm = 4.2 + rp * 0.4 + (rp - 1) * 0.3         # ein-/auslaufen, 400 m schnell, 3 min gehen/traben
                     p5 = self.tg.get("pace5kSec")
                     fast = f" (schneller als dein 5-km-Tempo von {pl.fmt_pace(p5)} min/km, also schneller als {pl.fmt_pace(p5 * 0.4)} pro Runde)" if p5 else ""
                     text = (f"{rp}×400 m ALL OUT auf der Tartanbahn{fast} – jede Runde so schnell, wie du alle {rp} halten kannst · "
                             f"dazwischen genau 3 min Pause (erst ca. 1 min gehen, dann locker traben, nicht stehen bleiben – so schaffst du alle {rp} gleich schnell) · davor einlaufen (mind. 10 min, bis du an der Bahn bist), danach auslaufen{tsuf(start)}, nicht nüchtern")
                 elif indoor:
-                    kmh = f"{float(st.get('vo2Kmh') or 13.5):.1f}".replace(".", ",")
+                    kmh = f"{vo2_kmh:.1f}".replace(".", ",")
+                    vkm = treadmill_interval_km(rp, vm, dur - 10, vo2_kmh, z2_kmh)
                     text = (f"{rp}×{vm} min bei {kmh} km/h auf dem Laufband (1 % Steigung) · dazwischen je {vo2_rest_min(vm)} min mit 7 km/h gehen/traben · "
                             f"Ziel: Puls in der letzten Minute 170–178 (kommt er nicht hoch: 0,5 km/h langsamer, schaffst du alle locker: 0,5 km/h schneller) · "
                             f"davor 12 min einlaufen (9 → 11 km/h), danach auslaufen{tsuf(start)}, nicht nüchtern")
@@ -871,7 +1034,7 @@ class AllrounderPlanner(pl.Planner):
                     text = (f"{rp}×{vm} min ALL OUT" + (f" · {vo2_pace_text(self.tg, vm)}" if vo2_pace_text(self.tg, vm) else " (deutlich schneller als dein Schwellentempo)")
                             + f" · je {vo2_rest_min(vm)} min locker traben · davor einlaufen (mind. 10 min, bis du am Platz bist), danach auslaufen{tsuf(start)}, nicht nüchtern")
                 commit(i, mk_unit("VO2max-Intervalle", "lauf", "pflicht", text,
-                                  dur - 10, keySession=True, matchHint={"activityTypes": ["running"]},
+                                  dur - 10, keySession=True, plannedKm=round(vkm, 1), matchHint={"activityTypes": ["running"]},
                                   **({"title": "Hügeltraining (bergauf-Intervalle)"} if hill_n else {})), start, dur)
             if "easy_run" in r:
                 km = easy_km[i] if lvl >= 1 else max(4.0, whole(round(easy_km[i] * lvl * 2) / 2))
@@ -879,7 +1042,8 @@ class AllrounderPlanner(pl.Planner):
                     km = float((st.get("runKmDay") or {}).get(pl.iso(dates[i])) or km)        # ausdruecklich gewuenschte Laenge gilt auch im Wiedereinstieg
                 except Exception:
                     pass
-                dur = run_minutes(km) + 10
+                run_min = z2_minutes(km)
+                dur = (run_minutes(km) if snug else run_min) + 10
                 start = self.slot_run(ctx, dur, after=(last_end[i] + 10) if last_end[i] else None)
                 gs = gym_start.get(i)
                 on_treadmill = False
@@ -890,14 +1054,16 @@ class AllrounderPlanner(pl.Planner):
                         start = early
                     elif at_work(i) and ctx.shift_end is not None and start is not None and start >= gs:
                         # ... oder (Fruehschicht) auf dem Laufband im Studio direkt nach der Schicht, danach die Kraft
-                        start = ctx.shift_end + 15
-                        gym_start[i] = start + dur + 10
+                        start = max(ctx.shift_end + 15, (studio_end(i) or 0) + 10 if ways else 0)
+                        gym_start[i] = -(-(start + dur + 10) // 5) * 5
                         on_treadmill = True
+                if start is None and ways:
+                    start = self.slot_fasted(ctx, dur)               # abends ist kein Platz mehr: lieber frueh laufen als den Lauf streichen
                 if start is not None:
                     commit(i, mk_unit("Zone-2-Lauf", "lauf", "pflicht",
                                       f"{fmt_km(km)} km · ganz locker, 130–140 bpm" + (" · auf dem Laufband im Studio direkt nach der Schicht" if on_treadmill else "")
-                                      + (" · Laufband: ca. " + f"{float(st.get('z2Kmh') or 9.0):.1f}".replace(".", ",") + " km/h bei 1 % Steigung (der Puls entscheidet, nicht das Tempo)" if indoor else "")
-                                      + (" · zweiter langer Lauf auf müden Beinen (langsam bleiben)" if i == b2b_idx else "") + f"{tsuf(start)}", run_minutes(km),
+                                      + (" · Laufband: ca. " + f"{z2_kmh:.1f}".replace(".", ",") + " km/h bei 1 % Steigung (der Puls entscheidet, nicht das Tempo)" if indoor else "")
+                                      + (" · zweiter langer Lauf auf müden Beinen (langsam bleiben)" if i == b2b_idx else "") + f"{tsuf(start)}", run_min, plannedKm=km,
                                       matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(3, round(km * 0.7)))}),
                            start, dur)
 
@@ -916,60 +1082,62 @@ class AllrounderPlanner(pl.Planner):
                 if start is None:
                     note_missing(name)
                     continue
-                entry = lib.get(libkey) or {}
-                detail = entry.get("detail") or name
-                lighter = light_week or lvl < 0.85 or easy_only[i]
+                detail, exs, note = (lib.get(libkey) or {}).get("detail") or name, exercises_for(lib, libkey), {}
+                lighter = ("Leichte Woche" if light_week or params["deload"] else "Leichter Einstieg") if light_week or params["deload"] or lvl < 0.85 or easy_only[i] else None
                 if lighter:
-                    detail += " · leichter: 1 Satz weniger je Übung, Gewicht etwas runter"
-                where = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else "")
+                    detail, exs, note = one_set_less(detail, exs, lighter)
+                if at_work(i):
+                    ensure_return(i, start + dur)
+                where = place_text(i, start)
                 commit(i, mk_unit(name, "kraft", "pflicht", f"{detail}{where}{tsuf(start)}", dur,
-                                  exercises=exercises_for(lib, libkey), matchHint={"activityTypes": ["strength_training"]}),
+                                  exercises=exs, **note, matchHint={"activityTypes": ["strength_training"]}),
                        start, dur)
                 core_after = start + dur + 5
                 if i in acc_days and kind in ("Push", "Pull") and start + dur + 5 + acc_dur <= st["dayEndMin"] + 30:
-                    la = lib.get("legAccessory") or {}
-                    la_detail = la.get("detail") or "Beine ergänzend"
+                    la_detail, la_exs, la_note = (lib.get("legAccessory") or {}).get("detail") or "Beine ergänzend", exercises_for(lib, "legAccessory"), {}
                     if lighter:
-                        la_detail += " · leichter: 1 Satz weniger je Übung"
+                        la_detail, la_exs, la_note = one_set_less(la_detail, la_exs, lighter)
                     commit(i, mk_unit("Beine ergänzend", "kraft", "pflicht", f"{la_detail}{where}{tsuf(start + dur + 5)}", acc_dur,
-                                      exercises=exercises_for(lib, "legAccessory"), matchHint={"activityTypes": ["strength_training"]}),
+                                      exercises=la_exs, **la_note, matchHint={"activityTypes": ["strength_training"]}),
                            start + dur + 5, acc_dur)
                     core_after = start + dur + 5 + acc_dur + 5
                 if i == core_gym_day:
                     cg = lib.get("coreGym") or {}
                     cdur = int(cg.get("durationMin") or 15)
+                    if at_work(i):
+                        ensure_return(i, core_after + cdur)
                     commit(i, mk_unit("Core (Studio)", "core", "bonus", f"{cg.get('detail') or '15 min'} · optional{' · im Studio direkt nach der Schicht' if at_work(i) else ''}{tsuf(core_after)}", cdur,
                                       exercises=exercises_for(lib, "coreGym"),
                                       matchHint={"activityTypes": ["strength_training", "cardio"]}), core_after, cdur)
             if i in plyo_days:
-                wk_in = max(0, (monday - pl.parse_date(st["plyoFrom"])).days // 7)
-                gentle = bool(params.get("deload")) or light_week or params.get("bWeek") == 2
                 px = [{"name": "Seilspringen (kurzer Bodenkontakt, auf den Fußballen)", "sets": 3, "reps": "1 min", "rest": "30 s"}]
                 parts = ["Seilspringen 3×1 min (die letzte Minute darf ein Rekordversuch für die Rangliste sein)" if not gentle else "Seilspringen 3×1 min"]
-                dur_p = 6
-                if wk_in >= 2 and not gentle:
+                if i in plyo_start:
+                    pstart = plyo_start[i]
+                else:
+                    pstart = (after_shift_slot(i, plyo_dur) if at_work(i) and studio else None) or self.slot_run(ctx, plyo_dur, after=(last_end[i] + 10) if last_end[i] else None)
+                box = plyo_box and (in_studio(i, pstart) or (not is_late(i) and not at_work(i)))
+                if box:
                     bx = 6 if wk_in < 6 else 8
                     px.append({"name": "Boxjumps (Box knie- bis oberschenkelhoch, hochspringen, runtersteigen)", "sets": 3, "reps": str(bx), "rest": "60 s"})
                     parts.append(f"Boxjumps 3×{bx}")
-                    dur_p = 9
-                if wk_in >= 8 and not gentle:
-                    px.append({"name": "Sprung-Ausfallschritte (Bein hinten auf der Bank, vorderes Bein springt) – nur wenn das Knie ruhig ist", "sets": 2, "reps": "6 pro Seite", "rest": "60 s"})
-                    parts.append("Sprung-Ausfallschritte 2×6 pro Seite")
-                    dur_p = 10
-                pstart = self.slot_run(ctx, dur_p, after=(last_end[i] + 10) if last_end[i] else None)
+                    if wk_in >= 8:
+                        px.append({"name": "Sprung-Ausfallschritte (Bein hinten auf der Bank, vorderes Bein springt) – nur wenn das Knie ruhig ist", "sets": 2, "reps": "6 pro Seite", "rest": "60 s"})
+                        parts.append("Sprung-Ausfallschritte 2×6 pro Seite")
                 if pstart is not None:
-                    where = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else (" · im Studio (Box)" if wk_in >= 2 else ""))
+                    where = place_text(i, pstart) or (" · im Studio (Box)" if box else "")
+                    how = "kurzer Bodenkontakt, von der Box runtersteigen" if box else "kurzer Bodenkontakt, geht überall"
+                    note = {"setsNote": "Leichte Woche: nur Seilspringen"} if gentle and wk_in >= 2 else ({"setsNote": "Heute nur Seil: kein Kasten da"} if plyo_box and not box else {})
                     commit(i, mk_unit("Plyometrie", "kraft", "bonus",
-                                      f"{' + '.join(parts)} · am Anfang, solange die Beine frisch sind, kurzer Bodenkontakt, von der Box runtersteigen · optional{where}{tsuf(pstart)}", dur_p,
-                                      exercises=px, matchHint={"activityTypes": ["strength_training", "cardio", "other"]}), pstart, dur_p)
+                                      f"{' + '.join(parts)} · am Anfang, solange die Beine frisch sind, {how} · optional{where}{tsuf(pstart)}", plyo_dur if box or not plyo_box else 6,
+                                      exercises=px, **note, matchHint={"activityTypes": ["strength_training", "cardio", "other"]}), pstart, plyo_dur, follow=i not in plyo_start)
             if i in upper_days:
                 ukey = "upperEmom1"
                 ue = lib.get(ukey) or {}
                 udur = int(ue.get("durationMin") or 15)
-                ustart = self.slot_run(ctx, udur, after=(last_end[i] + 10) if last_end[i] else None)
+                ustart = (after_shift_slot(i, udur) if at_work(i) and studio else None) or self.slot_run(ctx, udur, after=(last_end[i] + 10) if last_end[i] else None)
                 if ustart is not None:
-                    where = " · im Studio direkt nach der Schicht" if at_work(i) else (" · im Studio direkt vor der Schicht" if is_late(i) else "")
-                    commit(i, mk_unit("Oberkörper-EMOM", "emom", "bonus", f"{ue.get('detail') or '15 min EMOM'}{where}{tsuf(ustart)}", udur,
+                    commit(i, mk_unit("Oberkörper-EMOM", "emom", "bonus", f"{ue.get('detail') or '15 min EMOM'}{place_text(i, ustart)}{tsuf(ustart)}", udur,
                                       exercises=exercises_for(lib, ukey),
                                       matchHint={"activityTypes": ["strength_training"]}), ustart, udur)
             if i == core_home_day:
@@ -1005,7 +1173,7 @@ class AllrounderPlanner(pl.Planner):
                 return max(ends) if ends else None
 
             def add_mini(i, name, detail, dur, exercises, after):
-                start = after + 5
+                start = -(-(after + 5) // 5) * 5 if at_work(i) else after + 5
                 for _ in range(6):                                   # hinter bereits geplante Einheiten schieben, falls es sich ueberschneidet
                     clash = [q for q in placed[i] if q["start"] is not None and q["start"] < start + dur and q["start"] + q["dur"] > start]
                     if not clash:
@@ -1018,7 +1186,9 @@ class AllrounderPlanner(pl.Planner):
                 if is_late(i) and ctxs[i].shift_start is not None and start + dur > ctxs[i].shift_start - 10:
                     return False                                   # Spaetschicht: vor der Schicht muss alles fertig sein
                 run_on_treadmill = any("auf dem Laufband im Studio" in p["unit"]["detail"] for p in placed[i] if p["unit"]["name"] == "Zone-2-Lauf")
-                where = " · im Studio direkt nach der Schicht" if at_work(i) and (("Nach dem Lauf" not in name and name != "Sprungübungen (5 min)") or run_on_treadmill) else ""
+                if at_work(i) and start <= (studio_end(i) or ctxs[i].shift_end) + 25:
+                    ensure_return(i, start + dur)
+                where = place_text(i, start) if ("Nach dem Lauf" not in name and name != "Sprungübungen (5 min)") or run_on_treadmill else ""
                 commit(i, mk_unit(name, "core", "bonus", f"{detail} · optional{where}{tsuf(start)}", dur, exercises=exercises,
                                   matchHint={"activityTypes": ["strength_training", "cardio", "walking", "running"]}), start, dur)
                 return True
@@ -1080,8 +1250,8 @@ class AllrounderPlanner(pl.Planner):
                 gym_end = entry_end(i, gym_names + ("Beine ergänzend", "Core (Studio)")) if entry_end(i, gym_names) is not None else None
                 if i in premini_done:
                     gym_end = None                                   # Rückwärtsgehen/Stairmaster liegen heute schon vor dem Krafttraining
-                if gym_end is None and at_work(i) and ctxs[i].shift_end is not None:
-                    gym_end = ctxs[i].shift_end + 15            # Arbeitsplatz = Studio: direkt nach der Fruehschicht auf Laufband/Stairmaster
+                if at_work(i) and i not in premini_done:
+                    gym_end = studio_end(i) or ctxs[i].shift_end + 10            # Arbeitsplatz = Studio: direkt nach der Fruehschicht auf Laufband/Stairmaster
                 if gym_end is not None and (ctxs[i].no_gym or ctxs[i].no_hard and ctxs[i].no_run):
                     gym_end = None                                   # Sportpause/kein Studio an diesem Tag: auch keine Laufband- oder Stairmaster-Minis
                 if gym_end is not None and equip_work and ctxs[i].shift_end is None and "upper_emom" not in roles[i]:
@@ -1170,9 +1340,11 @@ class AllrounderPlanner(pl.Planner):
                     return "Zeit: Spätschicht – deshalb das Studio direkt vor der Schicht."
                 if "direkt nach der Schicht" in detail:
                     return "Zeit: direkt nach der Schicht im Studio (alles nach der Arbeit)."
-                return "Zeit: freier Tag, passt hinter die anderen Einheiten."
+                if c.kind == "school":
+                    return "Zeit: nach dem Seminar." if start >= 12 * 60 else ""
+                return "Zeit: freier Tag, passt hinter die anderen Einheiten." if c.shift_end is None else ""
             if name.startswith("Rad Zone") and c.shift_end is not None and start >= c.shift_end:
-                return "Zeit: nach der Schicht und dem Krafttraining, zu Hause."
+                return "Zeit: nach der Schicht, zu Hause."
             if name.startswith("Rad Zone") and start < 10 * 60 and c.shift_start is not None:
                 return "Zeit: früh und nüchtern, bevor die Fahrt zur Schicht beginnt."
             if name.startswith("Rad Zone") and start < 10 * 60:
@@ -1183,7 +1355,29 @@ class AllrounderPlanner(pl.Planner):
                 return "Zeit: nach der Schicht, weil der Morgen nicht reicht."
             return ""
 
+        HARD_NAMES = {"Langer Lauf", "Backyard-Simulation", "VO2max-Intervalle", "Schwellentraining Rad", "Ergo-Blöcke (Rudern/SkiErg)"}
+        LEG_NAMES = {"Schweres Beintraining", "Bein-Ausdauer-Tag"}
+
+        def on(i):
+            """Namen der Einheiten an diesem Tag; None = gehoert zur Vor-/Folgewoche, unbekannt."""
+            return {e["unit"]["name"] for e in placed[i]} if 0 <= i < n else None
+
+        def count(name):
+            return sum(name in on(k) for k in range(n))
+
+        def legs_distance(i):
+            """Echter Abstand der Bein-Ausdauer zu den naechsten schweren Beinen (diese Woche oder die letzten der Vorwoche)."""
+            days_ = [dates[k] for k in range(n) if "Schweres Beintraining" in on(k)]
+            if carry.get("Legs"):
+                days_.append(pl.parse_date(carry["Legs"]))
+            near = min(days_, key=lambda d: abs((d - dates[i]).days), default=None)
+            gap = abs((near - dates[i]).days) if near else 99
+            if gap > 6:
+                return ""
+            return f", {gap} Tage {'nach' if near < dates[i] else 'vor'} den schweren Beinen ({pl.WEEKDAYS_DE[near.weekday()]})"
+
         for i in range(n):
+            tomorrow = on(i + 1)
             for entry in placed[i]:
                 u = entry["unit"]
                 if u.get("why"):
@@ -1195,52 +1389,59 @@ class AllrounderPlanner(pl.Planner):
                     k = nth(name, i)
                     reason = (f"{k}. {name} dieser Woche" + (f", der letzte war vor {gap} Tagen (Regel: mindestens 3 freie Tage dazwischen)." if gap else ", ausgeruht."))
                 elif name == "Schweres Beintraining":
-                    reason = "Beine nur 1× pro Woche und nie direkt vor oder nach einer harten Einheit – so sind sie für Läufe und Intervalle frisch."
+                    reason = "1× pro Woche schwer." + (" Morgen nichts Hartes, damit sich die Beine erholen." if tomorrow is not None and not tomorrow & (HARD_NAMES | LEG_NAMES) else "")
                 elif name == "Core (Studio)":
                     gap = abs(core_home_day - i) if core_home_day is not None else None
-                    reason = "Direkt im Anschluss an die Kraft im Studio (Maschinen)" + (f"; das zweite Core (zu Hause) liegt {gap} Tage entfernt." if gap else ".")
+                    reason = "Direkt im Anschluss an die Kraft im Studio" + (f"; das zweite Core {'' if hybrid else '(zu Hause) '}liegt {gap} Tag{'e' if gap > 1 else ''} entfernt." if gap else ".")
                 elif name == "Core (zu Hause)":
                     gap = abs(core_gym_day - i) if core_gym_day is not None else None
-                    reason = "Tag ohne Krafttraining und ohne harte Einheit" + (f", {gap} Tage vom Studio-Core entfernt (mindestens 2–3 Tage Abstand)." if gap else ".")
+                    quiet = not on(i) & (HARD_NAMES | LEG_NAMES | {"Push", "Pull", "Schulter/Arme"})
+                    reason = ("Tag ohne Krafttraining und ohne harte Einheit" if quiet else "Kurz und zu Hause machbar") + (f", {gap} Tage Abstand zum anderen Core." if gap and gap > 1 else ".")
                 elif name == "Zone-2-Lauf":
                     reason = "Lockerer Lauf (Zone 2): Grundlage für Marathon und Backyard. Laufen und Rad wechseln sich ab, das schont Sehnen und Gelenke."
                 elif name == "VO2max-Intervalle":
-                    reason = "Die harte Laufeinheit der Woche (nur 1×): trainiert die maximale Sauerstoffaufnahme. Vorher und nachher nur locker."
+                    reason = "Die harte Laufeinheit der Woche (nur 1×): trainiert die maximale Sauerstoffaufnahme."
+                    if 0 < i < n - 1 and not (on(i - 1) | tomorrow) & (HARD_NAMES | LEG_NAMES):
+                        reason += " Vorher und nachher nur locker."
                 elif name == "Schwellentraining Rad":
                     reason = "Zweite harte Einheit der Woche – auf dem Rad statt beim Laufen, das schont die Gelenke."
                 elif name == "Langer Lauf":
-                    reason = "Längster Lauf der Woche: baut die Ausdauer auf. Nie direkt nach den Intervallen."
+                    reason = "Längster Lauf der Woche: baut die Ausdauer auf."
                 elif name == "Backyard-Simulation":
                     reason = "Rennspezifisch: mehrere Runden mit Pausen wie am Renntag, statt eines einzigen sehr langen Laufs (schont die Sehnen)."
                 elif name == "Rad Zone 2":
                     reason = "Ausdauer-Grundlage an einem Tag ohne Lauf – Laufen und Rad wechseln sich ab."
                 elif name == "Rad Zone 1 (locker)":
-                    reason = "Wiedereinstieg nach der Krankheit: erst nur locker bewegen, damit der Körper nicht überfordert wird."
+                    reason = ("Wegen deiner Beschwerden nur locker und ohne Aufprall." if ctxs[i].bike_easy
+                              else f"Wiedereinstieg nach der {ctxs[i].back_from}: erst nur locker bewegen, damit der Körper nicht überfordert wird.")
                 elif name.startswith("Nach dem Lauf"):
                     reason = "Nach jedem Lauf: schützt Knie und Achillessehne."
                 elif name.startswith("Nach dem Rad"):
                     reason = "Auf deinen Wunsch hierher gelegt, weil die Einheit nach dem Lauf diese Woche ausfällt: schützt Knie und Achillessehne."
                 elif name == "Rückwärtsgehen am Berg":
-                    reason = "Knieschonend, kräftigt die Oberschenkel; 2× pro Woche, im Studio direkt vor oder nach dem Krafttraining."
+                    reason = f"Knieschonend, kräftigt die Oberschenkel; {count(name)}× diese Woche."
                 elif name == "Beine ergänzend":
                     reason = ("Mehr Beinkraft für das Backyard-Ziel: Der Lauf selbst ist locker, begrenzt ist die Muskulatur. Knieschonende Übungen (Beinrückseite, Gesäß, Beinpresse "
                               "mit begrenzter Beugung) direkt nach Push/Pull, höchstens 2× pro Woche und nie neben den schweren Beinen oder vor einem harten Lauf.")
                 elif name.startswith("Stairmaster"):
-                    reason = "Gelenkschonender Ausdauerreiz, 2× pro Woche, locker."
+                    reason = f"Gelenkschonender Ausdauerreiz, {count(name)}× diese Woche, locker."
                 elif name.startswith("Sprungübungen"):
                     reason = "Federnde Beine für bessere Laufökonomie; 2× pro Woche, nur nach lockeren Läufen."
                 elif name == "Ergo-Blöcke (leicht)":
-                    reason = "Auf deinen Wunsch auch in der ruhigen Woche: ohne Aufprall und locker, damit die Beine nach dem Backyard weiter erholen."
+                    raced = params.get("bWeek") == -1 or any(pl._race_event(monday - timedelta(days=7 * k), self.inputs) for k in (1, 2))
+                    reason = "Auf deinen Wunsch auch in der ruhigen Woche: ohne Aufprall und locker" + (", damit sich die Beine nach dem Lauf weiter erholen." if raced else ".")
                 elif name.startswith("Ergo-Blöcke"):
                     reason = "Ersetzt die Schwelle auf dem Rad: Dauer-Intensität mit Rudern und SkiErg, ohne Aufprall für Knie und Sehnen."
                 elif name == "Bein-Ausdauer-Tag":
-                    reason = "Zweiter Beintag der Woche, mindestens drei Tage Abstand zu den schweren Beinen und nie direkt vor Intervallen oder dem langen Lauf."
+                    reason = ("Zweiter Beintag der Woche" if count("Schweres Beintraining") else "Beintag der Woche") + legs_distance(i) + "."
+                    if tomorrow and tomorrow & {"Langer Lauf", "Backyard-Simulation"}:
+                        reason += " Morgen der lange Lauf auf müden Beinen: so gewollt, das übt das Durchhalten."
                 elif name == "Oberkörper-EMOM":
-                    reason = "3× pro Woche, nie an zwei Tagen hintereinander – kurz genug, um auch an Beintagen zu passen."
+                    reason = f"{count(name)}× diese Woche – kurz genug, um auch an Beintagen zu passen."
                 elif name == "Plyometrie":
-                    reason = "2× pro Woche, nie an Beintagen oder vor harten Einheiten gelegt: frische Beine, wenig Sprünge, langsam aufgebaut (erst Seil, später Box)."
+                    reason = f"{count(name)}× diese Woche, nie an einem Beintag: frische Beine, wenig Sprünge, langsam aufgebaut (erst Seil, später Box)."
                 elif name == "Schulter/Arme":
-                    reason = "1× pro Woche, schwerer: wenige Wiederholungen mit Gewicht, an einem Tag ohne harte Ausdauer."
+                    reason = "1× pro Woche, schwerer: wenige Wiederholungen mit Gewicht" + ("." if on(i) & HARD_NAMES else ", an einem Tag ohne harte Ausdauer.")
                 elif name.startswith("Wettkampf") or name == "Lockeres Auslaufen" or name.startswith("Regeneration"):
                     reason = ""
                 t = time_reason(i, name, entry.get("start"), u.get("detail", ""))
@@ -1248,7 +1449,7 @@ class AllrounderPlanner(pl.Planner):
                 if hybrid:
                     ben = HYBRID_BENEFIT.get("Hügeltraining" if u.get("title", "").startswith("Hügel") else name) or next((v for k, v in HYBRID_BENEFIT.items() if name.startswith(k)), "")
                     if ben:
-                        body = ("Bringt: " + ben + (" " + body if body else "")).strip()
+                        body = ("Bringt: " + ben.replace("{min}", str(u["plannedDurationMin"])) + (" " + body if body else "")).strip()
                 u["why"] = body
 
         # ---------------------------------------------------------------- Hybrid: kompakte Anzeige
@@ -1263,7 +1464,7 @@ class AllrounderPlanner(pl.Planner):
                     if u_["name"] in ("Core (Studio)", "Core (zu Hause)"):
                         m_ = re.search(r" · (\d{2}:\d{2}) Uhr.*$", u_.get("detail", ""))
                         u_["name"] = "Core"
-                        u_["detail"] = (core_lib.get("detail") or "10 min Rumpf") + (m_.group(0) if m_ else "")
+                        u_["detail"] = (core_lib.get("detail") or "10 min Rumpf") + place_text(i, e_.get("start")) + (m_.group(0) if m_ else "")
                         u_["exercises"] = exercises_for(lib, "coreHybrid")
                         u_["plannedDurationMin"] = int(core_lib.get("durationMin") or 10)
                 run_e = next((e_ for e_ in items if e_["unit"]["name"] in ("Zone-2-Lauf", "Langer Lauf")), None)
@@ -1278,7 +1479,7 @@ class AllrounderPlanner(pl.Planner):
                 km_txt = mk.group(1).replace(".", ",") if mk else ""
                 run_line = f"Laufen: {km_txt} km, Puls 130–140" if ru["name"] == "Zone-2-Lauf" else f"Laufen: {km_txt} km, Zone 2 (Puls 130–140)"
                 if indoor and ru["name"] == "Zone-2-Lauf":
-                    run_line += ", Laufband " + f"{float(st.get('z2Kmh') or 9.0):.1f}".replace(".", ",") + " km/h bei 1 % Steigung"
+                    run_line += ", Laufband " + f"{z2_kmh:.1f}".replace(".", ",") + " km/h bei 1 % Steigung"
                 exs = [{"name": run_line, "sets": 1, "reps": f"ca. {ru.get('plannedDurationMin') or ''} min", "rest": "-"}]
                 title, extra_min, why_add = ru["name"], 0, []
                 if mini_e is not None:
@@ -1323,6 +1524,11 @@ class AllrounderPlanner(pl.Planner):
                 ex = {"name": "Seilspringen zum Aufwärmen (locker, flach, auf den Fußballen)", "sets": sets, "reps": f"{reps} Sprünge", "rest": "30 s"}
                 u["exercises"] = [ex] + list(u.get("exercises") or [])
                 u["why"] = (u.get("why", "") + f" Seilspringen ({sets}×{reps}) ersetzt 5 min Aufwärmen und macht Waden und Füße reaktiver.").strip()
+
+        for i in home:                                               # mit Studio nach der Schicht kommt er spaeter heim: auch im Tagestext
+            back = (studio_end(i) or 0) + ctxs[i].travel
+            if back > ctxs[i].shift_end + ctxs[i].travel:
+                ctxs[i].focus_prefix = re.sub(r"zurück ca\. \d{2}:\d{2}", f"zurück ca. {min_to_hm(-(-back // 5) * 5)}", ctxs[i].focus_prefix, count=1)
 
         # Uebergabe an die naechste Woche
         run_idx = [i for i in range(n) if roles[i] & {"easy_run", "long_run", "intervals"}]

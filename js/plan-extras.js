@@ -21,30 +21,26 @@ function tgSettings() {
   };
 }
 
-function telegramSettingsHtml() {
-  const t = tgSettings();
-  return `
-    <div class="card-title" style="margin:14px 0 6px; font-size:13px;">Telegram-Nachrichten</div>
-    <div class="card-note" style="margin-bottom:8px;">Uhrzeiten in deutscher Zeit (Sommer-/Winterzeit automatisch). Kommt eine Nachricht verspätet, wird sie bis zu 3 Stunden nachgeholt.</div>
-    <div class="grid grid-2" style="gap:10px;">
-      <div style="display:flex; gap:8px; align-items:center;"><label class="card-note" style="flex:1;"><input type="checkbox" id="tg-m-on" ${t.morning.on ? "checked" : ""} /> Morgens: was heute ansteht</label><input type="time" id="tg-m-time" class="text-input" value="${escapeHtml(t.morning.time)}" style="max-width:110px;" /></div>
-      <div style="display:flex; gap:8px; align-items:center;"><label class="card-note" style="flex:1;"><input type="checkbox" id="tg-e-on" ${t.evening.on ? "checked" : ""} /> Abends: was morgen ansteht</label><input type="time" id="tg-e-time" class="text-input" value="${escapeHtml(t.evening.time)}" style="max-width:110px;" /></div>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <label class="card-note" style="flex:1;"><input type="checkbox" id="tg-w-on" ${t.weekly.on ? "checked" : ""} /> Wochenrückblick am</label>
-        <select id="tg-w-day" class="move-select">${TG_DAYS.map((d, i) => `<option value="${i}" ${i === t.weekly.day ? "selected" : ""}>${d}</option>`).join("")}</select>
-        <input type="time" id="tg-w-time" class="text-input" value="${escapeHtml(t.weekly.time)}" style="max-width:110px;" />
-      </div>
-    </div>`;
-}
+/** Felder wie bei den Einstellungen (js/plan-ui.js: gleiche Pruefung, gleicher Speichern-Knopf) */
+const TG_SET = [
+  { key: "telegram.morning.on", type: "check", label: "Morgens: was heute ansteht" },
+  { key: "telegram.morning.time", type: "time", label: "Uhrzeit morgens" },
+  { key: "telegram.evening.on", type: "check", label: "Abends: was morgen ansteht" },
+  { key: "telegram.evening.time", type: "time", label: "Uhrzeit abends" },
+  { key: "telegram.weekly.on", type: "check", label: "Rückblick auf die Woche" },
+  { key: "telegram.weekly.day", type: "select", number: true, label: "Tag", options: TG_DAYS.map((d, i) => [String(i), d]) },
+  { key: "telegram.weekly.time", type: "time", label: "Uhrzeit" },
+];
 
-function readTelegramSettings() {
-  const g = (id) => document.getElementById(id);
-  const time = (id, fallback) => (/^\d{2}:\d{2}$/.test(g(id).value) ? g(id).value : fallback);
-  return {
-    morning: { on: g("tg-m-on").checked, time: time("tg-m-time", "05:30") },
-    evening: { on: g("tg-e-on").checked, time: time("tg-e-time", "20:00") },
-    weekly: { on: g("tg-w-on").checked, day: Number(g("tg-w-day").value), time: time("tg-w-time", "20:00") },
-  };
+function telegramSettingsHtml() {
+  const t = tgSettings(), st = { telegram: t }, f = (key) => dpSetFieldHtml(TG_SET.find(x => x.key === `telegram.${key}`), st);
+  const on = [t.morning.on ? t.morning.time : "", t.evening.on ? t.evening.time : ""].filter(Boolean).join(" und ");
+  return `
+    <details class="card fold-card" id="dp-telegram" data-dkey="dp-telegram">
+      <summary class="card-head"><span class="card-title">Telegram</span><span class="card-note">${on ? `täglich ${escapeHtml(on)}` : "keine Tagesnachricht"}</span>${icon("down", 18)}</summary>
+      <div class="dp-form">${f("morning.on")}${f("morning.time")}${f("evening.on")}${f("evening.time")}${f("weekly.on")}${f("weekly.day")}${f("weekly.time")}</div>
+      <p class="card-note">Eine Nachricht kann bis zu 2 Stunden später kommen.</p>
+    </details>`;
 }
 
 /* ---------------------------------------------------------------------------
@@ -54,50 +50,41 @@ function readTelegramSettings() {
 const INJURY_AREAS = [["knie", "Knie"], ["fuss", "Fuß/Achillessehne"], ["wade", "Wade/Schienbein"],
   ["muskelkater", "Muskelkater"], ["ruecken", "Rücken"], ["sonstiges", "Sonstiges"]];
 
+/** Laufende Beschwerden. Mit einem Enddatum gelten sie als vorbei (der Planer schont am letzten Tag noch). */
 function activeInjury() {
   const inj = planInputs().injury;
   if (!inj || !inj.from) return null;
-  if (inj.to && inj.to < isoToday()) return null;
+  if (inj.to && inj.to <= isoToday()) return null;
+  if (inj.area === "muskelkater" && daysBetweenIso(inj.from, isoToday()) >= 2) return null;      // im Planer zwei Tage, dann von selbst vorbei
   return inj;
 }
 
 function injuryRowHtml() {
-  if (!canEdit()) return "";
-  const inj = activeInjury();
-  const label = (a) => (INJURY_AREAS.find(x => x[0] === a) || [0, "Beschwerden"])[1];
+  const inj = activeInjury(), label = (a) => (INJURY_AREAS.find(x => x[0] === a) || [0, "Beschwerden"])[1];
   if (inj) {
-    return `
-      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line, #ffffff22);">
-        <div class="card-note" style="margin-bottom:6px; color:var(--amber);">Beschwerden eingetragen: ${escapeHtml(label(inj.area))} seit ${dpFmtDate(inj.from)}${inj.to ? ` (bis ${dpFmtDate(inj.to)})` : ""}. Der Plan nimmt Lauf/Beine/harte Einheiten raus, soweit nötig.</div>
-        <button class="btn-small" type="button" data-inj-act="end">Wieder schmerzfrei</button>
-      </div>`;
+    return `<div class="st-row"><span class="st-ic is-watch">${icon("warn", 20)}</span><span class="st-text"><b>${escapeHtml(label(inj.area))}</b><small>seit ${escapeHtml(pcDayShort(inj.from))} · ${escapeHtml(PC_PAIN_EFFECT[inj.area] || PC_PAIN_EFFECT.sonstiges)}</small></span>${canEdit() ? '<button class="btn-act" type="button" data-inj-end="1">Wieder gut</button>' : ""}</div>`;
   }
-  return `
-    <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line, #ffffff22); display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-      <span class="card-note">Tut dir etwas weh?</span>
-      <select id="inj-area" class="move-select">${INJURY_AREAS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
-      <button class="btn-small" type="button" data-inj-act="start">Eintragen</button>
-    </div>`;
+  if (!canEdit()) return "";
+  return `<details class="st-more" data-dkey="coach-schmerz"><summary>Tut etwas weh?</summary><div class="cq-chips">${INJURY_AREAS.map(([k, l]) => `<button type="button" class="cq-chip" data-inj-start="${k}">${escapeHtml(l)}</button>`).join("")}</div></details>`;
 }
 
 function setInjury(area) {
   const label = (INJURY_AREAS.find(x => x[0] === area) || [0, "Beschwerden"])[1];
-  return applyPlanChange(`${label}: Plan angepasst`, plan => { plan.injury = { area, from: isoToday(), to: null }; });
+  return applyPlanChange(`${label} eingetragen`, plan => { plan.injury = { area, from: isoToday(), to: null }; });
 }
 
+/** Am selben Tag eingetragen und beendet = nie gewesen; sonst ist heute der letzte Schontag. */
 function endInjury() {
-  return applyPlanChange("Wieder schmerzfrei – Plan baut langsam wieder auf", plan => {
-    if (plan.injury) plan.injury = { ...plan.injury, to: isoToday() };
+  if (!activeInjury()) return false;
+  return applyPlanChange("Wieder schmerzfrei", plan => {
+    if (plan.injury.from >= isoToday()) delete plan.injury; else plan.injury = { ...plan.injury, to: isoToday() };
   });
 }
 
-function bindInjury(root) {
-  if (!root) return;
-  root.querySelectorAll("[data-inj-act]").forEach(btn => btn.addEventListener("click", () => {
-    if (btn.dataset.injAct === "start") setInjury(document.getElementById("inj-area").value);
-    else endInjury();
-  }));
-}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-inj-start], [data-inj-end]");
+  if (b && canEdit()) coachConfirm(b.dataset.injStart ? pcPainChange(b.dataset.injStart) : pcPainEndChange());
+});
 
 /* ---------------------------------------------------------------------------
    Laufschuhe (Kilometer werden im Sync aus Garmin gezählt)
@@ -110,73 +97,60 @@ function shoesListFromState(data) {
 }
 
 function shoesCardHtml(data) {
-  const shoes = shoesListFromState(data);
-  const edit = canEdit();
+  const shoes = shoesListFromState(data), edit = canEdit();
   if (!shoes.length && !edit) return "";
-  const rows = shoes.map(s => {
-    const retire = s.retireKm || 700;
-    const km = typeof s.km === "number" ? s.km : null;
-    const warn = km !== null && km >= 0.9 * retire && !s.retired;
-    return `
-      <div class="shoe-row" data-id="${escapeHtml(s.id)}" style="${s.retired ? "opacity:.55;" : ""}">
-        ${km !== null ? progressBar({ name: `${escapeHtml(s.name)}${s.retired ? " (ausgemustert)" : ""}`, value: km, target: retire, unit: " km", decimals: 0, variant: warn ? "low" : "" })
-          : `<div class="bar-top"><span class="name">${escapeHtml(s.name)}</span><span class="value">wird beim nächsten Sync gezählt</span></div>`}
-        <div class="card-note" style="margin:2px 0 6px;">seit ${dpFmtDate(s.startDate)} ${escapeHtml(s.startDate.slice(0, 4))}${warn ? ' · <span style="color:var(--amber);">Richtwert fast erreicht – auf Gefühl &amp; Sohle achten</span>' : ""}</div>
-        ${edit ? `<div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; align-items:center;">
-          <label class="card-note">Richtwert (km) <input type="number" class="text-input shoe-limit" value="${escapeHtml(retire)}" min="100" max="2000" style="max-width:90px;" /></label>
-          <button class="btn-small shoe-limit-save" type="button">Speichern</button>
-          <button class="btn-small shoe-retire" type="button">${s.retired ? "Wieder aktiv" : "Ausmustern"}</button>
-          <button class="btn-small shoe-del" type="button">Löschen</button></div>` : ""}
-      </div>`;
-  }).join("");
+  const row = (s) => {
+    const limit = s.retireKm || 700, km = typeof s.km === "number" ? s.km : null, pct = km == null ? 0 : clamp(km / limit * 100, 0, 100), old = km != null && km >= 0.9 * limit;
+    const body = `
+        <span class="shoe-name">${escapeHtml(s.name)}</span>
+        <span class="shoe-km">${km == null ? "wird noch gezählt" : `<b>${fmtNum(km, 0)}</b> von ${fmtNum(limit, 0)} km`}</span>
+        <span class="shoe-bar"><i class="${old ? "is-old" : ""}" style="width:${pct.toFixed(1)}%"></i></span>
+        ${old ? '<span class="shoe-hint">Bald ersetzen: Schau dir die Sohle an.</span>' : ""}`;
+    return edit ? `<button type="button" class="shoe" data-shoe="${escapeHtml(s.id)}">${body}</button>` : `<div class="shoe">${body}</div>`;
+  };
+  const active = shoes.filter(s => !s.retired), gone = shoes.filter(s => s.retired);
   return `
-    <div class="card" id="shoes-card">
-      <div class="card-head"><span class="card-title">Laufschuhe</span><span class="card-note">Kilometer aus deinen Garmin-Läufen · Richtwert, keine harte Grenze</span></div>
-      ${rows || '<div class="card-note">Noch kein Paar eingetragen.</div>'}
-      ${edit ? `
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; margin-top:6px;">
-        <label class="card-note">Schuh<input type="text" id="shoe-name" class="text-input" placeholder="z. B. Brooks Ghost 18" style="min-width:160px;" /></label>
-        <label class="card-note">Ab Datum<input type="date" id="shoe-start" class="text-input" value="${isoToday()}" style="max-width:160px;" /></label>
-        <label class="card-note">Ersetzen bei (km)<input type="number" id="shoe-retire" class="text-input" value="700" min="100" max="2000" style="max-width:110px;" /></label>
-        <label class="card-note">Schon gelaufen (km)<input type="number" id="shoe-startkm" class="text-input" value="0" min="0" style="max-width:110px;" /></label>
-        <button class="btn-small" type="button" id="shoe-add">Hinzufügen</button>
-      </div>` : ""}
-    </div>`;
+    <section class="card" id="shoes-card">
+      <div class="card-head"><h2 class="card-title">Laufschuhe</h2>${edit ? `<button type="button" class="icon-btn wv-add" data-shoe="" aria-label="Neues Paar eintragen">${icon("plus", 22)}</button>` : ""}</div>
+      ${active.length ? `<div class="shoes">${active.map(row).join("")}</div>` : '<p class="card-note">Noch kein Paar eingetragen.</p>'}
+      ${gone.length ? `<details class="wv-more" data-dkey="shoes-gone"><summary>Ausgemustert (${gone.length})${icon("down", 16)}</summary><div class="shoes">${gone.map(row).join("")}</div></details>` : ""}
+    </section>`;
 }
 
-function bindShoes() {
-  const card = document.getElementById("shoes-card");
-  if (!card || !canEdit()) return;
-  const add = document.getElementById("shoe-add");
-  if (add) add.addEventListener("click", () => {
-    const name = document.getElementById("shoe-name").value.trim();
-    const startDate = document.getElementById("shoe-start").value || isoToday();
-    if (!name) { planToast("Bitte einen Namen eintragen", "", 3000); return; }
-    const shoe = {
-      id: "s-" + Date.now().toString(36), name, startDate,
-      retireKm: Math.max(100, Number(document.getElementById("shoe-retire").value) || 700),
-      startKm: Math.max(0, Number(document.getElementById("shoe-startkm").value) || 0),
-    };
-    applyPlanChange(`${name} eingetragen`, plan => { plan.shoes = [...(plan.shoes || []), shoe]; });
-  });
-  card.querySelectorAll(".shoe-row").forEach(row => {
-    const id = row.dataset.id;
-    const retire = row.querySelector(".shoe-retire"), del = row.querySelector(".shoe-del");
-    const limitSave = row.querySelector(".shoe-limit-save");
-    if (limitSave) limitSave.addEventListener("click", () => {
-      const v = Math.max(100, Number(row.querySelector(".shoe-limit").value) || 700);
-      applyPlanChange("Richtwert gespeichert", plan => { const s = (plan.shoes || []).find(x => x.id === id); if (s) s.retireKm = v; });
-    });
-    if (retire) retire.addEventListener("click", () => applyPlanChange("Schuh aktualisiert", plan => {
-      const s = (plan.shoes || []).find(x => x.id === id);
-      if (s) s.retired = !s.retired;
-    }));
-    if (del) del.addEventListener("click", () => {
-      if (!confirm("Dieses Paar wirklich löschen?")) return;
-      applyPlanChange("Schuh gelöscht", plan => { plan.shoes = (plan.shoes || []).filter(x => x.id !== id); });
-    });
+/** Blatt: neues Paar (id leer) oder ein vorhandenes aendern */
+function openShoeSheet(id) {
+  const shoe = (planInputs().shoes || []).find(s => s.id === id);
+  if (!canEdit() || (id && !shoe)) return;
+  const change = (label, fn) => applyPlanChange(label, plan => { const s = (plan.shoes || []).find(x => x.id === id); if (s) fn(s, plan); });
+  openSheet({
+    title: shoe ? shoe.name : "Neues Paar",
+    html: `
+      <form class="wv-form" id="shoe-form">
+        <label>Name<input type="text" class="text-input" id="shoe-name" maxlength="60" autocomplete="off" placeholder="Marke und Modell" value="${escapeHtml(shoe ? shoe.name : "")}"></label>
+        <label>Getragen ab<input type="date" class="text-input" id="shoe-start" max="${isoToday()}" value="${escapeHtml(shoe ? shoe.startDate : isoToday())}"></label>
+        <label>Schon vorher gelaufen (km)<input type="text" inputmode="decimal" class="text-input" id="shoe-startkm" autocomplete="off" value="${fmtNum((shoe && shoe.startKm) || 0)}"></label>
+        <label>Ersetzen bei (km)<input type="text" inputmode="numeric" class="text-input" id="shoe-retire" autocomplete="off" value="${(shoe && shoe.retireKm) || 700}"></label>
+        <button type="submit" class="btn-big is-primary">Speichern</button>
+      </form>
+      ${shoe ? `<div class="sheet-actions is-row"><button type="button" class="btn-big" id="shoe-gone">${shoe.retired ? "Wieder benutzen" : "Ausmustern"}</button><button type="button" class="btn-big is-danger" id="shoe-del">${icon("trash", 18)}Löschen</button></div>` : ""}`,
+    onMount(el, close) {
+      const val = (x) => el.querySelector(x).value.trim(), num = (x) => { const v = val(x).replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."); return v === "" ? 0 : Number(v); };
+      el.querySelector("#shoe-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const name = val("#shoe-name"), startDate = val("#shoe-start") || isoToday(), startKm = num("#shoe-startkm"), retireKm = Math.round(num("#shoe-retire"));
+        const bad = !name ? "Bitte einen Namen eintragen." : !(startKm >= 0 && startKm <= 3000) ? "Die gelaufenen Kilometer passen nicht." : !(retireKm >= 100 && retireKm <= 3000) ? "„Ersetzen bei“ bitte zwischen 100 und 3.000 km." : "";
+        if (bad) { toast({ kind: "warn", key: "shoe", title: "Bitte prüfen", text: bad }); return; }
+        close();
+        if (shoe) change("Schuh geändert", s => Object.assign(s, { name, startDate, startKm, retireKm }));
+        else applyPlanChange(`${name} eingetragen`, plan => { plan.shoes = [...(plan.shoes || []), { id: "s-" + Date.now().toString(36), name, startDate, retireKm, startKm }]; });
+      });
+      const on = (x, fn) => { const b = el.querySelector(x); if (b) b.addEventListener("click", () => { close(); fn(); }); };
+      on("#shoe-gone", () => change(shoe.retired ? "Wieder im Einsatz" : "Ausgemustert", s => { s.retired = !s.retired; }));
+      on("#shoe-del", () => change("Schuh gelöscht", (s, plan) => { plan.shoes = plan.shoes.filter(x => x.id !== id); }));
+    },
   });
 }
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-shoe]"); if (b) openShoeSheet(b.dataset.shoe); });
 
 /* ---------------------------------------------------------------------------
    Backup / Wiederherstellen (alle eigenen Eingaben, als Datei)
@@ -185,18 +159,18 @@ function bindShoes() {
 function backupCardHtml() {
   if (!canEdit()) return "";
   return `
-    <div class="card">
-      <div class="card-head"><span class="card-title">Backup</span><span class="card-note">Dienstplan, Termine, Einstellungen, Übungen, Gewichte, Schuhe</span></div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <button class="btn-small" type="button" id="bk-download">Backup herunterladen</button>
-        <label class="btn-small" style="cursor:pointer;">Backup einspielen<input type="file" id="bk-upload" accept=".json,application/json" style="display:none;" /></label>
+    <details class="card fold-card" id="dp-backup" data-dkey="dp-backup">
+      <summary class="card-head"><span class="card-title">Sicherung</span><span class="card-note">alle Eingaben als Datei</span>${icon("down", 18)}</summary>
+      <div class="dp-btns">
+        <button type="button" class="btn-big" data-dp="backup-save">${icon("download", 18)}Sicherung speichern</button>
+        <label class="btn-big dp-file">${icon("upload", 18)}Sicherung einlesen<input type="file" id="bk-upload" accept=".json,application/json"></label>
       </div>
-      <div class="card-note" style="margin-top:6px;">Die Datei enthält deinen Dienstplan – nicht öffentlich weitergeben.</div>
-    </div>`;
+      <p class="card-note">In der Datei steht dein Dienstplan. Bitte nicht weitergeben.</p>
+    </details>`;
 }
 
 function downloadBackup() {
-  const payload = { app: "willis-dashboard", version: 1, exportedAt: new Date().toISOString(), overrides: loadOverrides() };
+  const payload = { app: "willis-dashboard", version: 1, exportedAt: new Date().toISOString(), overrides: storeStrip(loadOverrides()) };
   const blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -204,140 +178,132 @@ function downloadBackup() {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  planToast("Backup gespeichert", "Die Datei liegt in deinen Downloads.", 5000);
+  toast({ kind: "ok", title: "Sicherung gespeichert", text: "Die Datei liegt in deinen Downloads." });
 }
 
+/** Nur ergaenzen, was fehlt. Zusammengehoerige Angaben (krank, Verletzung, Zwischenziel, eine Schicht) werden nie halb gemischt. */
+const BK_WHOLE = new Set(["sick", "sickHistory", "injury", "bRace", "telegram", "progression", "lastImport", "restDays", "rosterUntil"]);
+function backupFill(cur, bak) {
+  if (cur === undefined) return fxClone(bak);
+  if (fxIsObj(cur) && fxIsObj(bak)) {
+    const out = { ...cur };
+    Object.keys(bak).forEach(k => { out[k] = k in cur && BK_WHOLE.has(k) ? cur[k] : backupFill(cur[k], bak[k]); });
+    return out;
+  }
+  const key = Array.isArray(cur) && Array.isArray(bak) && cur.length + bak.length ? fxArrayKey([cur, bak]) : null;
+  if (key) {
+    const have = new Set(cur.map(x => String(x[key]))), add = bak.filter(x => !have.has(String(x[key])));
+    return add.length ? [...cur, ...fxClone(add)].sort((a, b) => (key === "date" ? String(a.date).localeCompare(String(b.date)) : 0)) : cur;
+  }
+  return cur;
+}
+
+/** Was steckt drin? [[Bezeichnung, Anzahl]] fuer die Vorschau */
+function backupCounts(o) {
+  const p = o.__plan || {}, days = Object.keys(o).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)), n = (x) => Object.keys(x || {}).length;
+  return [
+    ["Arbeitstage", n(p.shifts)], ["Termine", (p.events || []).length], ["Tage mit Haken", days.filter(d => n(o[d].units)).length], ["Notizen", days.filter(d => o[d].note).length],
+    ["Gewichte beim Kraft-Training", Object.values(p.weightLog || {}).reduce((s, l) => s + (l || []).length, 0)], ["Körpergewicht", n(p.bodyWeights)], ["Eigene Übungslisten", n(p.library)],
+  ];
+}
+const backupSick = (o) => { const s = (o.__plan || {}).sick; return s && s.from && !s.to; };
+
+/** Datei pruefen, Vorschau zeigen, dann ergaenzen oder ersetzen. Beides laesst sich rueckgaengig machen. */
 async function restoreBackup(file) {
   let obj;
-  try { obj = JSON.parse(await file.text()); } catch { planToast("Datei nicht lesbar", "Das ist keine gültige Backup-Datei.", 6000); return; }
-  const ov = obj && obj.app === "willis-dashboard" ? obj.overrides : null;
-  if (!ov || typeof ov !== "object" || Array.isArray(ov)) { planToast("Keine Backup-Datei von Willis Dashboard", "", 6000); return; }
-  const n = ((ov.__plan || {}).shifts ? Object.keys(ov.__plan.shifts).length : 0);
-  if (!confirm(`Backup vom ${(obj.exportedAt || "").slice(0, 10)} einspielen?\n(${n} Schichttage) Deine aktuellen Eingaben werden dadurch ersetzt.`)) return;
-  saveOverrides(ov, { push: false });
-  await applyPlanChange("Backup eingespielt", () => {});
-}
-
-function bindBackup() {
-  const dl = document.getElementById("bk-download"), up = document.getElementById("bk-upload");
-  if (dl) dl.addEventListener("click", downloadBackup);
-  if (up) up.addEventListener("change", (e) => { if (e.target.files[0]) restoreBackup(e.target.files[0]); e.target.value = ""; });
-}
-
-/* ---------------------------------------------------------------------------
-   Gewichts-Tagebuch (Kraft): Gewicht je Übung, Verlauf als Grafik
-   --------------------------------------------------------------------------- */
-
-/** Beim Speichern der Bibliothek: geänderte Gewichte ins Tagebuch schreiben. */
-function logWeightChanges(plan, oldEntry, newEntry) {
-  plan.weightLog = plan.weightLog || {};
-  const today = isoToday();
-  const old = Object.fromEntries(((oldEntry && oldEntry.exercises) || []).map(e => [e.name, e]));
-  (newEntry.exercises || []).forEach(e => {
-    if (!(e.weightKg > 0)) return;
-    const prev = old[e.name];
-    const list = plan.weightLog[e.name] = plan.weightLog[e.name] || [];
-    const last = list[list.length - 1];
-    if (last && last.kg === e.weightKg && last.reps === e.reps) return;
-    if (!prev || prev.weightKg !== e.weightKg || !last) {
-      const same = list.findIndex(x => x.date === today);
-      const entry = { date: today, kg: e.weightKg, reps: e.reps, sets: e.sets };
-      if (same >= 0) list[same] = entry; else list.push(entry);
-    }
+  try { obj = JSON.parse(await file.text()); } catch { toast({ kind: "warn", title: "Datei nicht lesbar", text: "Das ist keine Sicherung dieser Seite." }); return; }
+  const raw = obj && obj.app === "willis-dashboard" ? obj.overrides : null;
+  if (!fxIsObj(raw)) { toast({ kind: "warn", title: "Keine Sicherung dieser Seite" }); return; }
+  const bak = storeStrip(raw), have = backupCounts(bak);
+  if (!fxIsObj(bak.__plan) || !have.some(([, n]) => n > 0)) { toast({ kind: "warn", title: "Diese Sicherung ist leer", text: "Es wurde nichts geändert." }); return; }
+  const now = fxClone(storeStrip(loadOverrides())), filled = backupFill(now, bak), cur = backupCounts(now), plus = backupCounts(filled);
+  const when = new Date(obj.exportedAt || NaN), date = Number.isNaN(when.getTime()) ? "" : ` vom ${when.toLocaleDateString("de-DE")}`;
+  const canFill = !fxDeepEqual(now, filled);
+  openSheet({
+    title: `Sicherung${date}`,
+    html: `
+      <table class="bk-table"><thead><tr><th></th><th>jetzt</th><th>Datei</th></tr></thead><tbody>
+        ${have.map(([label, n], i) => (n || cur[i][1] ? `<tr class="${n < cur[i][1] ? "is-less" : ""}"><td>${label}</td><td>${cur[i][1]}</td><td>${n}</td></tr>` : "")).join("")}
+      </tbody></table>
+      <div class="opt-list">
+        <button type="button" class="opt-row" data-bk="fill" ${canFill ? "" : "disabled"}><span class="opt-main"><b>Nur Fehlendes ergänzen</b><small>${canFill ? `Alles von jetzt bleibt. ${plus.map(([l, n], i) => (n > cur[i][1] ? `+${n - cur[i][1]} ${l}` : "")).filter(Boolean).join(", ")}` : "Es fehlt nichts."}</small></span></button>
+        <button type="button" class="opt-row is-danger" data-bk="replace"><span class="opt-main"><b>Ganz ersetzen</b><small>Alles, was seitdem dazukam, ist dann weg.${backupSick(bak) && !backupSick(now) ? " Du giltst dann wieder als krank." : !backupSick(bak) && backupSick(now) ? " Du giltst dann als gesund." : ""}</small></span></button>
+      </div>`,
+    onMount(el, close) {
+      el.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-bk]");
+        if (!b) return;
+        close();
+        const fill = b.dataset.bk === "fill";
+        const ok = editOverrides({ title: fill ? "Fehlendes ergänzt" : "Sicherung eingespielt", text: "", plan: true }, o => {
+          const next = fill ? backupFill(fxClone(storeStrip(o)), bak) : fxClone(bak);
+          Object.keys(o).forEach(k => { if (k !== "__rev" && !(k in next)) delete o[k]; });
+          Object.assign(o, next);
+        });
+        if (!ok) toast({ kind: "info", title: "Es war schon alles gleich" });
+      });
+    },
   });
 }
 
-function kraftWeightLogHtml() {
-  const log = planInputs().weightLog || {};
-  const names = Object.keys(log).filter(n => (log[n] || []).length);
-  if (!names.length) {
-    return `<div class="card"><div class="card-head"><span class="card-title">Gewichts-Tagebuch</span></div>
-      <div class="card-note">Trag in der Übungsbibliothek (oben aufklappen) bei einer Übung das Gewicht in kg ein – jede Änderung landet hier mit Verlauf.</div></div>`;
-  }
-  const cards = names.sort().map(n => {
-    const list = log[n].slice().sort((a, b) => a.date.localeCompare(b.date));
-    const last = list[list.length - 1], first = list[0];
-    const diff = last.kg - first.kg;
-    return `
-      <div class="card">
-        <div class="card-head"><span class="card-title" style="text-transform:none; font-size:14px;">${escapeHtml(n)}</span>
-          <span class="card-note">${escapeHtml(last.kg)} kg${last.reps ? " · " + escapeHtml(last.sets || "") + "×" + escapeHtml(last.reps) : ""}${list.length > 1 ? ` · ${diff >= 0 ? "+" : ""}${diff.toFixed(1).replace(".0", "")} kg seit ${fmtDateShort(first.date)}` : ""}</span></div>
-        ${list.length > 1 ? lineChartSVG(list.map(x => ({ value: x.kg, label: fmtDateShort(x.date) })), { compact: true }) : '<div class="card-note">Erster Eintrag – ab dem zweiten Gewicht gibt es eine Kurve.</div>'}
-      </div>`;
-  }).join("");
-  return `<div><div class="card-title" style="margin-bottom:10px;">Gewichts-Tagebuch</div><div class="grid-auto">${cards}</div></div>`;
-}
-
 /* ---------------------------------------------------------------------------
-   Wettkampf-Countdown (Heute)
+   Gewichts-Tagebuch (Kraft): overrides.__plan.weightLog[Uebung] = [{date, kg, reps, sets}], angezeigt in js/kraft.js
    --------------------------------------------------------------------------- */
 
-function raceCountdownHtml(data) {
-  const st = dpSettings();
-  const race = st.raceDate;
-  if (!race) return "";
-  const days = Math.ceil((new Date(race + "T12:00:00") - new Date(isoToday() + "T12:00:00")) / 86400000);
-  if (days < 0) return "";
-  const weeks = Math.floor(days / 7);
-  const bd = st.bRace && st.bRace.date ? Math.ceil((new Date(st.bRace.date + "T12:00:00") - new Date(isoToday() + "T12:00:00")) / 86400000) : null;
-  const bDays = bd !== null && bd >= 0 ? bd : null;
-  const label = `${st.raceName || "Wettkampf"}${st.raceDistanceKm ? " " + st.raceDistanceKm + " km" : ""}`;
-  return `
-    <div class="card" id="race-countdown">
-      <div class="card-head"><span class="card-title">Countdown</span><span class="card-note">${escapeHtml(label)} · ${dpFmtDate(race)} ${race.slice(0, 4)}</span></div>
-      <div class="stat-row">
-        <div class="stat"><span class="stat-value">${days}<span class="unit">Tage</span></span><span class="stat-label">bis zum Wettkampf</span></div>
-        <div class="stat"><span class="stat-value">${weeks}<span class="unit">Wochen</span></span><span class="stat-label">${days % 7} ${days % 7 === 1 ? "Tag" : "Tage"} extra</span></div>
-        ${bDays !== null ? `<div class="stat"><span class="stat-value">${bDays}<span class="unit">Tage</span></span><span class="stat-label">bis ${escapeHtml((st.bRace.name || "Zwischenziel"))}</span></div>` : ""}
-      </div>
-    </div>`;
+/** Gewichte, die nur in der Übungsliste stehen, ins Tagebuch uebernehmen (bevor die Liste zurueckgesetzt oder geloescht wird). */
+function logWeightChanges(plan, oldEntry, newEntry) {
+  const today = isoToday(), old = Object.fromEntries(((oldEntry && oldEntry.exercises) || []).map(e => [exName(e.name), e]));
+  ((newEntry && newEntry.exercises) || []).forEach(e => {
+    const name = exName(e.name), kg = Number(e.weightKg), prev = old[name], last = lastWeight(name);
+    if (!(kg > 0) || (prev && Number(prev.weightKg) === kg) || (last && Number(last.kg) === kg)) return;
+    if (!prev && last) return;                                       // das Tagebuch ist neuer als die Liste
+    addWeightEntry(plan, name, { date: today, kg, reps: e.reps, sets: Number(e.sets) || 1 });
+  });
 }
 
+/** Ein Eintrag je Übung und Tag; derselbe Tag wird ersetzt. Vorhandene Schreibweise des Namens ("… (Gewicht eintragen)") weiterbenutzen. */
+function addWeightEntry(plan, name, entry) {
+  const log = plan.weightLog = plan.weightLog || {}, want = exName(name).toLowerCase();
+  const key = Object.keys(log).find(k => exName(k).toLowerCase() === want) || exName(name);
+  const list = (Array.isArray(log[key]) ? log[key] : []).filter(x => x && x.date !== entry.date);
+  log[key] = [...list, entry].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
 
 /* ---------------------------------------------------------------------------
-   Warum ist der Plan so? (Regeln mit Begruendung - Langfassung: docs/TRAININGSREGELN.md)
+   Warum ist der Plan so? (kurz; Langfassung mit allen Quellen: docs/TRAININGSREGELN.md)
    --------------------------------------------------------------------------- */
 
 const PLAN_RULES = [
-  ["Push, Pull, Beine – warum so?",
-   "Push 2×, Pull 2× und Beine 1× pro Woche reichen für Muskelaufbau; bei gleichem Gesamtvolumen sind 2× und 3× pro Muskelgruppe etwa gleich wirksam. Zwischen gleichen Einheiten liegen 3 freie Tage (Push Di → Sa) für volle Erholung, und Push und Pull wechseln sich ab. Beine nur 1× schwer, weil Laufen die Beine zusätzlich belastet.",
-   "https://pubmed.ncbi.nlm.nih.gov/27102172/"],
-  ["Kraft und Laufen am selben Tag?",
-   "Besser an getrennten Tagen, sonst mindestens ca. 6 Stunden Abstand und Kraft zuerst. Das gilt vor allem für Beine: direkt hintereinander leidet die Beinkraft. Oberkörper (Push/Pull) stört das Laufen kaum.",
-   "https://pmc.ncbi.nlm.nih.gov/articles/PMC11359207/"],
-  ["Laufen und Rad abwechselnd",
-   "Das Herz-Kreislauf-System erholt sich schneller als Sehnen und Gelenke. Der Wechsel hält den Ausdauerreiz hoch und die Stoßbelastung niedrig; Läufe an Folgetagen vermeidet der Plan.",
-   "https://runnersconnect.net/return-to-running/"],
-  ["Wenig hart, viel locker",
-   "Etwa 80 % der Ausdauer locker (Zone 2), der Rest hart: ein VO2max-Lauf, eine Schwelleneinheit auf dem Rad und ein langer Lauf pro Woche. Harte Einheiten kommen nie hintereinander.",
-   "https://pmc.ncbi.nlm.nih.gov/articles/PMC4621419/"],
-  ["Nach der Krankheit",
-   "Erst fieberfrei und Symptome nur oberhalb des Halses, dann die ersten Tage locker; harte Einheiten frühestens nach etwa einer Woche. Das Herz kommt schnell zurück, Sehnen brauchen länger – darum steigt der Umfang schrittweise.",
-   "https://runnersconnect.net/how-to-return-to-running-after-the-flu-or-a-fever/"],
-  ["Warum keine langen Läufe vor dem Backyard?",
-   "Beim Backyard läufst du 6 km pro Stunde mit Pause. Dafür trainiert der Plan Runden (3 Runden, eine Woche später 2) statt einen einzigen sehr langen Lauf. Das ist rennspezifisch und schont die Sehnen: ein einzelner Lauf sollte nicht viel länger sein als der längste der letzten Wochen.",
-   "https://www.inov8.com/blog/post/backyard-ultra-training-plan"],
-  ["Mini-Einheiten (5–15 Minuten)",
-   "Kleine Reize, die wenig Zeit kosten: nach jedem Lauf 2× Wandsitzen (45 s, später bis 75 s) und 2× 15–20 langsame Wadenheben (Knie und Achillessehne); 2× pro Woche Rückwärtsgehen am Berg (Laufband, 6 % Steigung bei 3 km/h, alle 2 Wochen steiler bis 12 % und schneller bis 4 km/h) und 2× Stairmaster (15 min, Puls 125–140); 2× pro Woche Sprungübungen. Alle sind optional. Die Studienlage ist unterschiedlich gut: Sprungübungen verbessern die Laufökonomie vor allem bei lockerem Tempo (bis ca. 12 km/h), Wadenheben schützt die Achillessehne, Wandsitzen lindert kurzfristig Knieschmerzen (für die Laufökonomie eher weniger wirksam); für Rückwärtsgehen gibt es Belege vor allem bei Knieproblemen. Die Steigerungen (Steigung, Dauer) sind Trainerpraxis, keine Studienwerte.",
+  ["Zwei verschiedene Beintage",
+   "Einmal schwer (Kniebeuge, Kreuzheben, wenige Wiederholungen), einmal lang und leicht (Bein-Ausdauer). Schwer macht dich beim Laufen sparsamer, lang hält die Beine frisch, wenn es weh tut. Dazwischen liegen Tage zur Erholung.",
    "https://pmc.ncbi.nlm.nih.gov/articles/PMC11052887"],
-  ["Tapering vor dem Wettkampf",
-   "In der Woche davor sinkt der Umfang um etwa 40–60 %, die Intensität bleibt (ein kurzer Reiz früh in der Woche), in den letzten 3 Tagen nur locker. Danach ein ruhiger Tag und eine Erholungswoche.",
+  ["Oberkörper kurz und oft",
+   "EMOM (jede Minute Klimmzüge und Liegestütze) und einmal Schulter/Arme. Das kostet wenig Zeit und stört das Laufen kaum.",
+   "https://pubmed.ncbi.nlm.nih.gov/27102172/"],
+  ["Kraft und Laufen am selben Tag",
+   "Am besten mit etwa 6 Stunden Abstand. Wo die Schicht das nicht zulässt, ist der Lauf locker und kommt zuerst.",
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC11359207/"],
+  ["Viel locker, wenig hart",
+   "Etwa 80 % ganz locker, 20 % hart: Intervalle oder Ergo-Blöcke und der lange Lauf. Harte Einheiten liegen nicht direkt hintereinander.",
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC4621419/"],
+  ["Laufen und Rad im Wechsel",
+   "Dein Herz erholt sich schneller als Sehnen und Gelenke. Das Rad trainiert die Ausdauer ohne Stöße.",
+   "https://runnersconnect.net/return-to-running/"],
+  ["Warum nicht einfach mehr?",
+   "Sehnen brauchen Wochen, um stärker zu werden. Ein einzelner Lauf wird deshalb nur wenig länger als der längste der letzten 30 Tage. Die Kilometer steigen im Plan von selbst.",
+   "https://marathonhandbook.com/the-10-rule-new-study-suggests-weve-been-doing-it-wrong-this-whole-time/"],
+  ["Nach einer Krankheit",
+   "Erst ohne Fieber und ohne Husten aus der Brust. Die ersten Tage locker, Hartes frühestens nach etwa einer Woche.",
+   "https://runnersconnect.net/how-to-return-to-running-after-the-flu-or-a-fever/"],
+  ["Runden für den Backyard",
+   "Beim Backyard läufst du jede Stunde eine Runde und machst Pause. Genau das üben die Simulationen, mit Essen in jeder Pause.",
+   "https://www.inov8.com/blog/post/backyard-ultra-training-plan"],
+  ["Vor dem Wettkampf weniger",
+   "In den letzten zwei bis drei Wochen sinkt der Umfang um etwa die Hälfte. So stehst du ausgeruht am Start.",
    "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10171681/"],
-  ["Essen und Tempo am Renntag",
-   "Langsamer starten, als es sich gut anfühlt, keine Zeit „sparen“; in jeder Pause sofort essen (ca. 30–60 g Kohlenhydrate pro Stunde), 300–600 ml nach Durst trinken, nur Bekanntes essen und alles vorher im Training testen.",
-   "https://multidayrunning.com/nutrition/backyard-ultra-nutrition"],
 ];
 
 function planRulesCardHtml() {
-  const rows = PLAN_RULES.map(([title, text, url]) => `
-    <details class="plan-rule" style="margin-bottom:6px;">
-      <summary style="cursor:pointer; font-weight:600;">${escapeHtml(title)}</summary>
-      <div class="card-note" style="margin:6px 0 4px;">${escapeHtml(text)} <a href="${url}" target="_blank" rel="noopener">Quelle</a></div>
-    </details>`).join("");
-  return `
-    <div class="card">
-      <div class="card-head"><span class="card-title">Warum ist der Plan so?</span><span class="card-note">Regeln und Begründung</span></div>
-      ${rows}
-      <div class="card-note" style="margin-top:8px;">Die Regeln stehen mit allen Quellen in <code>docs/TRAININGSREGELN.md</code>. Wo die Studienlage dünn ist, steht das dort dabei.</div>
-    </div>`;
+  const rows = PLAN_RULES.map(([title, text, url]) => `<details class="rule-row" data-dkey="regel-${escapeHtml(title)}"><summary>${escapeHtml(title)}</summary><p>${escapeHtml(text)} <a href="${url}" target="_blank" rel="noopener">Quelle</a></p></details>`).join("");
+  return `<details class="card fold-card" data-dkey="coach-regeln"><summary class="card-head"><span class="card-title">Warum ist der Plan so?</span>${icon("down", 18)}</summary><div class="rule-list">${rows}</div></details>`;
 }

@@ -1,0 +1,110 @@
+/* ==========================================================================
+   Design "Schlicht" (Standard seit Dezember 2026): ruhige Flaechen, eine Akzentfarbe, normale Schreibweise.
+   Kein Leuchten, keine Verlaeufe, keine Laser-Linie. Farben der Sportarten nur als Punkt oder Strich.
+   Gilt nur mit html[data-design="plain"] (setzt js/theme.js, umschaltbar in den Einstellungen);
+   alle Farben kommen als Variablen aus js/theme.js (Ton, Akzent, hell/dunkel).
+   ========================================================================== */
+
+html[data-design="plain"] {
+  --ocean-500: var(--accent);
+  --ocean-600: color-mix(in srgb, var(--accent) 74%, #000);
+  --ocean-700: color-mix(in srgb, var(--accent) 50%, #000);
+  --ocean-800: color-mix(in srgb, var(--accent) 26%, var(--ink));
+  --ocean-900: color-mix(in srgb, var(--accent) 15%, var(--ink));
+  --ice-300: color-mix(in srgb, var(--accent) 26%, #fff);
+  --border: color-mix(in srgb, var(--text) 15%, transparent);
+  --border-soft: color-mix(in srgb, var(--text) 8%, transparent);
+  --shadow-card: none;
+  --glow-blue: transparent; --glow-sky: transparent; --glow-violet: transparent; --glow-green: transparent; --glow-cyan: transparent;
+  --gap: 14px;
+}
+html[data-design="plain"].th-light {
+  --ocean-800: color-mix(in srgb, var(--accent) 18%, #fff);
+  --ocean-900: color-mix(in srgb, var(--accent) 10%, #fff);
+  --ice-300: color-mix(in srgb, var(--accent) 60%, #000);
+}
+
+/* ---------- Grund und Karten ---------- */
+
+html[data-design="plain"] body { background: var(--ink); }
+html[data-design="plain"] body::before { display: none; }
+html[data-design="plain"] .card { background: var(--surface-1); border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-design="plain"].th-light .card { box-shadow: 0 0 0 1px rgba(20, 30, 50, .06); }
+html[data-design="plain"] .card::before { display: none; }
+html[data-design="plain"] .card:hover { box-shadow: none; }
+html[data-design="plain"].th-light .card:hover { box-shadow: 0 0 0 1px rgba(20, 30, 50, .06); }
+html[data-design="plain"] .next-card,
+html[data-design="plain"] .sick-card,
+html[data-design="plain"] .comeback-card { border-left: 4px solid var(--tc, var(--amber)); }
+html[data-design="plain"] .comeback-card { border-left-color: var(--teal); }
+
+/* ---------- Schrift: Saetze statt Grossbuchstaben ---------- */
+
+html[data-design="plain"] .page-head { padding-bottom: 0; margin-bottom: 18px; }
+html[data-design="plain"] .page-head::after { display: none; }
+html[data-design="plain"] .page-title { background: none; -webkit-text-fill-color: currentColor; color: var(--text); animation: none; font-size: 27px; }
+html[data-design="plain"] .page-eyebrow { text-transform: none; letter-spacing: 0; font-size: 14.5px; font-weight: 500; color: var(--muted); text-shadow: none; margin-bottom: 4px; }
+html[data-design="plain"] .page-sub { font-size: 14px; }
+html[data-design="plain"] .brand-name { text-shadow: none; }
+html[data-design="plain"] .card-title { text-transform: none; letter-spacing: -.01em; font-family: var(--font-display); font-size: 17px; font-weight: 650; color: var(--text); }
+html[data-design="plain"] .card-note { font-size: 13px; }
+html[data-design="plain"] .stat-label, html[data-design="plain"] .ring-label .lbl, html[data-design="plain"] .tag, html[data-design="plain"] .fxs-sec { text-transform: none; letter-spacing: 0; }
+html[data-design="plain"] .stat-label { font-size: 13px; font-weight: 500; }
+html[data-design="plain"] .ring-label .lbl { font-size: 12px; }
+html[data-design="plain"] .tag { font-size: 12px; font-weight: 600; }
+html[data-design="plain"] .stat-value { font-size: 27px; text-shadow: none; }
+
+html[data-design="plain"] .rec-stats .stat-value { font-size: 22px; }
+html[data-design="plain"] .bar-top .value { text-shadow: none; }
+@media (min-width: 1200px) { html[data-design="plain"] .page-title { font-size: 30px; } }
+
+/* ---------- Navigation, Kopfzeile ---------- */
+
+html[data-design="plain"] .sidenav { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; border-right-color: var(--border-soft); }
+html[data-design="plain"] .nav-item { font-weight: 550; color: var(--text-dim); }
+html[data-design="plain"] .nav-item.is-active { background: var(--accent-soft); box-shadow: none; color: var(--accent-ink); font-weight: 650; }
+html[data-design="plain"] .bn-item { font-weight: 550; }
+html[data-design="plain"] .bn-item.is-active { background: none; box-shadow: none; color: var(--accent-ink); font-weight: 650; }
+html[data-design="plain"] .nav-item .nav-icon svg,
+html[data-design="plain"] .bn-item .nav-icon svg { filter: none !important; }
+html[data-design="plain"] .bottomnav { background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: var(--border-soft); }
+html[data-design="plain"] .topbar { background: color-mix(in srgb, var(--ink) 94%, transparent); }
+
+/* ---------- Bausteine ---------- */
+
+html[data-design="plain"] .unit-acc { border: 0; }
+html[data-design="plain"] .unit-acc::before { box-shadow: none; }
+html[data-design="plain"] .unit-acc:hover { transform: none; box-shadow: none; }
+html[data-design="plain"] .status-dot.done { box-shadow: none; }
+html[data-design="plain"] .btn-small { background: var(--fill-soft); color: var(--text); border-radius: 11px; box-shadow: none; font-weight: 600; }
+html[data-design="plain"] .btn-small:hover { background: color-mix(in srgb, var(--text) 12%, transparent); box-shadow: none; }
+html[data-design="plain"] .btn-small::after { display: none; }
+html[data-design="plain"] .bar-fill { background: var(--ocean-500); box-shadow: none; }
+html[data-design="plain"] .bar-fill.good { background: var(--teal); box-shadow: none; }
+html[data-design="plain"] .bar-fill.low { background: var(--amber); box-shadow: none; }
+html[data-design="plain"] .bar-fill::after { display: none; }
+html[data-design="plain"] .bar-track { height: 8px; }
+html[data-design="plain"] .bar-mini-track { height: 6px; }
+
+html[data-design="plain"] .fx-donut-seg { filter: none; }
+
+html[data-design="plain"] .sz-fill { background: var(--ocean-500); animation: none; }
+html[data-design="plain"] .unit, html[data-design="plain"] .exercise-row, html[data-design="plain"] .log-row { border-color: transparent; }
+html[data-design="plain"] .note-box, html[data-design="plain"] .text-input, html[data-design="plain"] select { border-color: var(--border); }
+html[data-design="plain"] .note-box:focus, html[data-design="plain"] .text-input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ocean-500) 32%, transparent); border-color: var(--ocean-500); }
+html[data-design="plain"] .tips-list li::before { content: ""; width: 5px; height: 5px; margin-top: 8px; border-radius: 50%; background: var(--muted); }
+html[data-design="plain"] .hovercard { background: var(--surface-2); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 12px 40px rgba(0, 0, 0, .35), 0 0 0 1px var(--border); border-radius: 14px; }
+html[data-design="plain"] .hovercard::before { box-shadow: none; }
+html[data-design="plain"] input[type="file"]::file-selector-button { background: var(--fill-soft); color: var(--text); }
+
+/* ---------- Einstellungen, Anmeldung ---------- */
+
+html[data-design="plain"] .fxs-overlay { background: rgba(0, 0, 0, .45); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-design="plain"] .fxs-sheet { background: var(--surface-1); border-left: 0; box-shadow: -10px 0 40px rgba(0, 0, 0, .3); }
+
+@media (max-width: 960px) {
+  html[data-design="plain"] { --gap: 12px; }
+  html[data-design="plain"] .card { padding: 16px; }
+  html[data-design="plain"] .card.flush { padding: 0; }
+  html[data-design="plain"] .page-title { font-size: 25px; }
+}

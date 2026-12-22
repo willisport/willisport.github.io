@@ -58,14 +58,14 @@ class SyncIntegration(unittest.TestCase):
             mock.patch.object(sync, "ENCRYPTED_OUTPUT_PATH", d / "training-data.enc.json"),
             mock.patch.object(sync, "OVERRIDES_PATH", d / "overrides.enc.json"),
             mock.patch.object(sync, "PLAN_OUT_PATH", d / "plan.enc.json"),
-            mock.patch.object(sync, "GARMIN_WORKOUTS_STATE", d / "garmin-workouts-state.json"),
+            mock.patch.object(sync, "GARMIN_WORKOUTS_STATE", d / "garmin-workouts.enc.json"),
             mock.patch.object(sync, "datetime", FakeDatetime),
             mock.patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": DEK_B64}, clear=False),
             mock.patch.object(sync, "cleanup_stale_requests", lambda *_: None),
             mock.patch.object(sync.garmin_source, "get_client", lambda: object()),
             mock.patch.object(sync.garmin_source, "fetch_activities", lambda *a, **k: []),
             mock.patch.object(sync.garmin_source, "fetch_daily_metrics", lambda *a, **k: {"totalMin": 480, "sleepScore": 80}),
-            mock.patch.object(sync.garmin_source, "fetch_hrv_baseline", lambda *a, **k: 60),
+            mock.patch.object(sync.garmin_source, "fetch_hrv_history", lambda api, end, **k: {end.strftime("%Y-%m-%d"): 60}),
             mock.patch.object(sync.garmin_source, "fetch_vo2max_history", lambda *a, **k: [{"date": "2026-10-01", "value": 53.0}]),
             mock.patch.object(sync.garmin_source, "fetch_steps_history", lambda *a, **k: {}),
             mock.patch.object(sync.garmin_source, "fetch_recovery_trend", lambda *a, **k: []),
@@ -130,10 +130,18 @@ class SyncIntegration(unittest.TestCase):
         self.assertEqual(data["planState"]["counts"], {"shifts": 0, "events": 0})
         self.assertTrue(data["week"]["days"])
 
-    def test_corrupt_overrides_do_not_break_sync(self):
-        (self.tmp / "data" / "overrides.enc.json").write_text("{kaputt", encoding="utf-8")
+    def test_corrupt_overrides_stop_the_sync_before_anything_is_written(self):
+        """Frueher lief der Planer dann mit leeren Eingaben weiter und ueberschrieb den ganzen Plan."""
         sync.main()
-        self.assertTrue((self.tmp / "data" / "training-data.enc.json").exists())
+        data = self.tmp / "data"
+        before = {f.name: f.read_bytes() for f in data.iterdir() if f.name != "overrides.enc.json"}
+        other_key = crypto_utils.encrypt_json_bytes(os.urandom(32), b"{}")
+        for broken in ("{kaputt", json.dumps(other_key), "[]"):
+            (data / "overrides.enc.json").write_text(broken, encoding="utf-8")
+            with self.assertRaises(SystemExit) as cm:
+                sync.main()
+            self.assertEqual(cm.exception.code, 1)
+            self.assertEqual({f.name: f.read_bytes() for f in data.iterdir() if f.name != "overrides.enc.json"}, before)
 
 
     def test_google_calendar_events_flow_into_agenda(self):

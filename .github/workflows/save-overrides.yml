@@ -10,19 +10,35 @@ on:
 permissions:
   contents: write
 
+# Einer nach dem anderen. Kommt waehrend eines Laufs mehr als einer dazu, bricht GitHub den aelteren WARTENDEN ab. Das ist
+# unschaedlich: jeder gesendete Stand enthaelt alle Aenderungen davor und nennt sie in __rev.hist, der neueste genuegt also.
+# Von zwei Geraeten gleichzeitig kaeme ohnehin nur einer durch (save_overrides.py); die Seite liest wieder, fuehrt
+# zusammen und sendet neu, bis alles auf dem Server steht (js/store.js).
+concurrency:
+  group: save-overrides
+  cancel-in-progress: false
+
 jobs:
   save:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main        # ein wartender Lauf soll gegen den neuesten Stand pruefen
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      # Nur fuer die Reihenfolge-Pruefung in save_overrides.py. Klappt die Installation nicht, wird nichts gespeichert; die Seite sendet gleich nochmal.
+      - name: Entschluesselung bereitstellen
+        continue-on-error: true
+        run: pip install --quiet --disable-pip-version-check cryptography
+
       - name: Overrides schreiben und pushen (mit Retry bei Konflikt)
         env:
           OVERRIDES_PAYLOAD: ${{ github.event.inputs.payload }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: |
           git config user.name "basis-sync-bot"
           git config user.email "actions@users.noreply.github.com"
