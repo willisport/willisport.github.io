@@ -178,7 +178,7 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
         return summary
     wanted = wanted_events(inputs or {}, now)
     cancel_keys = sorted(str(x) for x in ((inputs or {}).get("timetreeCancel") or []))
-    fp = fingerprint(wanted) + ("|cancel:" + ",".join(cancel_keys) if cancel_keys else "")
+    fp = fingerprint(wanted) + ("|cancel:" + ",".join(cancel_keys) if cancel_keys else "") + ("|until:" + str((inputs or {}).get("rosterUntil")) if (inputs or {}).get("rosterUntil") else "")
     if fp == state.get("fingerprint"):
         summary["skipped"] = "Plan unveraendert"
         return summary
@@ -202,6 +202,9 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
         api = api_factory()
         existing = api._get_events(CALENDAR_ID)
         last_date = max([d for d, sh in (inputs or {}).get("shifts", {}).items() if sh] or [None]) if (inputs or {}).get("shifts") else None
+        roster_until = str((inputs or {}).get("rosterUntil") or "")      # Dienstplan reicht bis hier (auch wenn die letzten Tage frei sind)
+        if roster_until and (last_date is None or roster_until > last_date):
+            last_date = roster_until
         to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date, cancel_keys)
         summary["checked"] = len(wanted)
         summary["present"] = len(wanted) - len(to_create)
