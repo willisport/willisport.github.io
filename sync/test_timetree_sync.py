@@ -52,6 +52,14 @@ class Wanted(unittest.TestCase):
         self.assertEqual(w[0]["title"], "Willi (15:00-21:00)")
         self.assertEqual(w[1]["title"], "Seminar Fitnesstraining")
 
+    def test_other_workplace_goes_into_the_note(self):
+        inputs = {"shifts": {"2026-12-07": [{"start": "16:00", "end": "19:00", "label": "Arbeit (Studio Nord)"}], "2026-12-08": [{"start": "15:00", "end": "21:00", "label": "Arbeit"}]}}
+        w = tt.wanted_events(inputs, NOW)
+        self.assertEqual([x["title"] for x in w], ["Willi (16:00-19:00)", "Willi (15:00-21:00)"])
+        api = FakeApi()
+        tt.run(env=ENV, now=NOW, inputs=inputs, state={}, api_factory=lambda: api)
+        self.assertEqual([x["note"] for x in api.created], ["Studio Nord · Dienstplan (automatisch)", "Dienstplan (automatisch)"])
+
     def test_fingerprint_changes_with_plan(self):
         a = tt.fingerprint(tt.wanted_events(INPUTS, NOW))
         other = {**INPUTS, "shifts": {"2026-12-07": [{"start": "16:00", "end": "22:00"}]}}

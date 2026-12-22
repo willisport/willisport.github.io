@@ -35,6 +35,8 @@ HORIZON_DAYS = 120
 LOGIC_VERSION = 5          # bei Aenderung der Regeln erhoehen: dann wird der Plan einmal neu abgeglichen
 CANCEL_TITLE = re.compile(r"seminar|prüfung|pruefung|lernziel|schulung|webinar", re.I)
 SHIFT_TITLE = re.compile(r"^Willi \((\d{2}:\d{2})-(\d{2}:\d{2})\)$")      # so heissen die Schicht-Eintraege (von uns angelegt)
+NOTE = "Dienstplan (automatisch)"
+PLACE = re.compile(r"\(([^()]{2,40})\)\s*$")      # anderer Arbeitsort steht in Klammern in der Bezeichnung: "Arbeit (Ort)" -> kommt in die Notiz
 RETRY_AFTER_HOURS = 6
 
 
@@ -56,8 +58,9 @@ def wanted_events(inputs: dict, today: datetime, horizon_days: int = HORIZON_DAY
             continue
         for sh in shifts or []:
             if _hm_ok(sh.get("start")) and _hm_ok(sh.get("end")):
+                place = PLACE.search(str(sh.get("label") or ""))
                 out[f"{d}|{sh['start']}|shift"] = {"key": f"{d}|{sh['start']}", "date": d, "start": sh["start"], "end": sh["end"],
-                                             "title": f"Willi ({sh['start']}-{sh['end']})", "kind": "shift"}
+                                             "title": f"Willi ({sh['start']}-{sh['end']})", "kind": "shift", "note": f"{place[1]} · {NOTE}" if place else NOTE}
     for ev in inputs.get("events") or []:
         d = ev.get("date") or ""
         if ev.get("kind") != "schule" or not (first <= d <= last):
@@ -222,7 +225,7 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
                 "title": w["title"], "all_day": False,
                 "start_at": to_ms(w["date"], w["start"]), "end_at": to_ms(w["date"], w["end"]),
                 "start_timezone": "Europe/Berlin", "end_timezone": "Europe/Berlin",
-                "label_id": LABEL_ID, "note": "Dienstplan (automatisch)",
+                "label_id": LABEL_ID, "note": w.get("note") or NOTE,
             })
             ev = (resp or {}).get("event", resp) if isinstance(resp, dict) else {}
             eid = _event_id(ev) if isinstance(ev, dict) else None
