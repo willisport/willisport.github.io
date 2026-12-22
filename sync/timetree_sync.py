@@ -5,7 +5,8 @@ Warum so vorsichtig: Der Kalender gehoert der Familie, und TimeTree hat keine of
   * Vorhandene Eintraege (auch von Hand angelegte) werden nie veraendert oder geloescht: es wird nur hinzugefuegt,
     was am selben Tag zur selben Startzeit noch fehlt.
   * Geloescht werden ausschliesslich Eintraege, die dieses Programm selbst angelegt hat (IDs im verschluesselten State)
-    und die nicht mehr im Plan stehen.
+    und die nicht mehr im Plan stehen - nur ab heute: was vorbei ist, bleibt im Kalender stehen.
+  * Einmalige Nachtraege (auch fuer vergangene Tage) stehen im State unter "restore": [{date, start, end, title, note?}].
   * Scheitert die Anmeldung, laeuft der Rest weiter; ein neuer Versuch fruehestens nach 6 Stunden oder bei neuem Plan.
 
 Zugangsdaten: TIMETREE_EMAIL / TIMETREE_PASSWORD (GitHub-Secrets). Ohne sie passiert nichts.
@@ -93,6 +94,12 @@ def _event_key(ev: dict):
     return f"{dt.strftime('%Y-%m-%d')}|{dt.strftime('%H:%M')}"
 
 
+def restore_events(state: dict) -> list[dict]:
+    """Einmalige Nachtraege aus dem State, in derselben Form wie wanted_events."""
+    return [{**r, "key": f"{r['date']}|{r['start']}", "kind": "shift"} for r in (state or {}).get("restore") or []
+            if isinstance(r, dict) and r.get("date") and r.get("title") and _hm_ok(r.get("start")) and _hm_ok(r.get("end"))]
+
+
 def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today: str | None = None, last_date: str | None = None, cancel_keys=()) -> tuple[list[dict], list[str]]:
     """Was fehlt (anlegen) und was wir selbst angelegt haben, aber nicht mehr im Plan steht (loeschen).
 
@@ -115,7 +122,8 @@ def plan_changes(wanted: list[dict], existing: list[dict], created: dict, today:
 
     to_create = [w for w in wanted if not satisfied(w)]
     existing_ids = {str(_event_id(e)) for e in existing if _event_id(e)}
-    to_delete = [eid for eid, key in (created or {}).items() if key not in wanted_keys and eid in existing_ids]
+    # "wanted" beginnt heute: ein vergangener Tag fehlt dort immer und ist deshalb kein Grund zum Loeschen
+    to_delete = [eid for eid, key in (created or {}).items() if key not in wanted_keys and eid in existing_ids and (not today or key >= today)]
     if today and last_date:
         for e in existing:
             key, eid = _event_key(e), _event_id(e)
@@ -182,7 +190,8 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
     wanted = wanted_events(inputs or {}, now)
     cancel_keys = sorted(str(x) for x in ((inputs or {}).get("timetreeCancel") or []))
     fp = fingerprint(wanted) + ("|cancel:" + ",".join(cancel_keys) if cancel_keys else "") + ("|until:" + str((inputs or {}).get("rosterUntil")) if (inputs or {}).get("rosterUntil") else "")
-    if fp == state.get("fingerprint"):
+    restore = restore_events(state)
+    if fp == state.get("fingerprint") and not restore:
         summary["skipped"] = "Plan unveraendert"
         return summary
     if dry_run and state.get("dryFingerprint") == fp:
@@ -195,22 +204,29 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
                 return summary
         except ValueError:
             pass
+    created = {eid: key for eid, key in (state.get("created") or {}).items() if key >= now.date().isoformat()}      # Vergangenes nicht mehr verfolgen
+    if created and not (inputs or {}).get("shifts"):
+        summary["skipped"] = "kein Dienstplan in den Eingaben - Kalender bleibt, wie er ist"
+        return summary
     if not state.get("device"):
         state["device"] = uuid.uuid4().hex
-    created = dict(state.get("created") or {})
     try:
         if api_factory is None:
             from timetree_api import TimeTreeApi
             api_factory = lambda: TimeTreeApi(None, email, password, device_uuid=state["device"])   # noqa: E731
         api = api_factory()
-        existing = api._get_events(CALENDAR_ID)
+        existing = [e for e in api._get_events(CALENDAR_ID) or [] if not e.get("deactivated_at")]      # geloeschte Eintraege zaehlen nicht als vorhanden
+        if created and not existing:                                 # unsere Eintraege muessten dabei sein: sonst wuerde alles doppelt angelegt
+            raise RuntimeError("TimeTree lieferte einen leeren Kalender")
         last_date = max([d for d, sh in (inputs or {}).get("shifts", {}).items() if sh] or [None]) if (inputs or {}).get("shifts") else None
         roster_until = str((inputs or {}).get("rosterUntil") or "")      # Dienstplan reicht bis hier (auch wenn die letzten Tage frei sind)
         if roster_until and (last_date is None or roster_until > last_date):
             last_date = roster_until
         to_create, to_delete = plan_changes(wanted, existing, created, now.date().isoformat(), last_date, cancel_keys)
+        there = {(_event_key(e), str(e.get("title") or "")) for e in existing}
+        to_create += [r for r in restore if (r["key"], r["title"]) not in there and r not in to_create]
         summary["checked"] = len(wanted)
-        summary["present"] = len(wanted) - len(to_create)
+        summary["present"] = len(wanted) - sum(w in wanted for w in to_create)
         if dry_run:
             summary["created"], summary["deleted"] = len(to_create), len(to_delete)
             summary["skipped"] = "Probelauf"
@@ -229,7 +245,7 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
             })
             ev = (resp or {}).get("event", resp) if isinstance(resp, dict) else {}
             eid = _event_id(ev) if isinstance(ev, dict) else None
-            if eid:
+            if eid and w["key"] >= now.date().isoformat():
                 created[str(eid)] = w["key"]
             summary["created"] += 1
         for eid in to_delete:
@@ -237,6 +253,7 @@ def run(env=None, now: datetime | None = None, inputs: dict | None = None, state
             created.pop(eid, None)
             summary["deleted"] += 1
         state.update({"fingerprint": fp, "created": created, "lastRun": now.isoformat(timespec="seconds")})
+        state.pop("restore", None)
         state.pop("failedAt", None)
         state.pop("failedFingerprint", None)
     except Exception as e:                                           # Anmeldung/Netz/Schnittstelle: nie den Sync kippen

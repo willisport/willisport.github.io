@@ -167,6 +167,38 @@ class Run(unittest.TestCase):
         self.assertEqual(api.deleted, ["mine"])
         self.assertEqual(out["state"]["created"], {})
 
+    def test_past_shift_stays_in_the_calendar(self):
+        state = {"fingerprint": "alt", "created": {"gestern": "2026-12-01|15:00", "abgesagt": "2026-12-08|15:00"}}
+        api = FakeApi([ev("2026-12-01", "15:00", "gestern", "Willi (15:00-21:00)"), ev("2026-12-08", "15:00", "abgesagt", "Willi (15:00-21:00)")])
+        out = tt.run(ENV, NOW, INPUTS, state, lambda: api)
+        self.assertEqual(api.deleted, ["abgesagt"])
+        self.assertNotIn("gestern", out["state"]["created"])
+
+    def test_restore_adds_missing_past_shifts_exactly_once(self):
+        first = tt.run(ENV, NOW, INPUTS, {}, FakeApi)["state"]               # Plan ist schon eingetragen
+        state = {**first, "restore": [{"date": "2026-11-30", "start": "07:00", "end": "13:00", "title": "Willi (07:00-13:00)"},
+                                      {"date": "2026-11-29", "start": "07:00", "end": "13:00", "title": "Willi (07:00-13:00)"}, {"date": "2026-11-28"}]}
+        api = FakeApi([{**ev("2026-11-30", "07:00", "weg", "Willi (07:00-13:00)"), "deactivated_at": 1}, ev("2026-11-29", "07:00", "da", "Willi (07:00-13:00)"), ev("2026-12-07", "15:00", "s", "Willi (15:00-21:00)"), ev("2026-12-14", "09:00", "k", "Seminar Fitnesstraining")])
+        out = tt.run(ENV, NOW, INPUTS, state, lambda: api)
+        self.assertEqual([(c["title"], c["start_at"]) for c in api.created], [("Willi (07:00-13:00)", tt.to_ms("2026-11-30", "07:00"))])
+        self.assertEqual((api.deleted, out["present"], out["created"]), ([], 2, 1))
+        self.assertNotIn("restore", out["state"])
+        self.assertFalse([k for k in out["state"]["created"].values() if k < "2026-12-02"])      # Vergangenes wird nicht verfolgt, also nie geloescht
+        self.assertEqual(tt.run(ENV, NOW, INPUTS, out["state"], lambda: api)["skipped"], "Plan unveraendert")
+        kaputt = tt.run(ENV, NOW, INPUTS, state, lambda: FakeApi(fail=True))
+        self.assertEqual(len(kaputt["state"]["restore"]), 3)                 # beim naechsten Versuch nochmal
+
+    def test_missing_roster_or_empty_calendar_changes_nothing(self):
+        state = {"fingerprint": "alt", "created": {"mine": "2026-12-07|15:00"}}
+        api = FakeApi([ev("2026-12-07", "15:00", "mine", "Willi (15:00-21:00)")])
+        out = tt.run(ENV, NOW, {"events": INPUTS["events"]}, state, lambda: api)
+        self.assertIn("kein Dienstplan", out["skipped"])
+        leer = FakeApi()
+        out = tt.run(ENV, NOW, INPUTS, state, lambda: leer)
+        self.assertIn("leeren Kalender", out["error"])
+        self.assertEqual((api.created, api.deleted, leer.created, leer.deleted), ([], [], [], []))
+        self.assertEqual(out["state"]["created"], {"mine": "2026-12-07|15:00"})
+
     def test_dry_run_changes_nothing_and_is_not_repeated(self):
         api = FakeApi()
         out = tt.run(ENV, NOW, INPUTS, {}, lambda: api, dry_run=True)
@@ -177,10 +209,6 @@ class Run(unittest.TestCase):
         self.assertIn("schon gemacht", again["skipped"])
         live = tt.run(ENV, NOW, INPUTS, out["state"], lambda: api)       # live laeuft trotz Probelauf
         self.assertEqual(live["created"], 2)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class MovedSchoolEvent(unittest.TestCase):
@@ -206,3 +234,7 @@ class CancelledSchoolEvent(unittest.TestCase):
                     ev("c", "2026-12-16", "Oma Geburtstag"), ev("d", "2026-12-17", "Seminar X")]
         _, to_delete = ts.plan_changes([], existing, {}, "2026-12-15", "2027-01-31", ["2026-12-16|09:00", "2026-12-18|09:00"])
         self.assertEqual(sorted(to_delete), ["a", "b"])
+
+
+if __name__ == "__main__":
+    unittest.main()
