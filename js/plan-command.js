@@ -253,7 +253,8 @@ const PC_NOT_GONE = /\b(nicht|fast|kaum) (ganz |richtig )?(weg|vorbei|ueberstand
 
 function pcHealth(s) {
   const t = s.t, well = /\b(gesund|fit|genesen|auskuriert)\b/.test(t), sick = PC_SICK.test(t), sym = PC_SYMPTOM.test(t), open = openSickness();
-  if (!sick && !(open && well) && PC_FREE.test(t) && s.dates.length) return null;      // "Kopfschmerzen, heute kein Training": der Wunsch gilt
+  const allGone = sym && /\balles (ist )?((jetzt|heute|wieder|komplett|schon) )*(weg|vorbei|ueberstanden|gut)\b/.test(t);      // die Krankheit ist weg, nicht das Training
+  if (!sick && !(open && well) && !allGone && PC_FREE.test(t) && s.dates.length) return null;      // "Kopfschmerzen, heute kein Training": der Wunsch gilt
   if (!well && !sick && !sym) {
     if (/\bmir (geht es|ist)\b[^,]*\b(nicht (so )?(gut|besser)|schlecht\w*|mies|elend|uebel)\b|\bliege flach\b|\bpositiv getestet\b|\bangeschlagen\b|\bunwohl\b|\bfuehle?\b[^,]*\bnicht (so |ganz |besonders |richtig |wirklich |mehr |sehr |gerade )*(gut|wohl|besser)\b|\bgekotzt\b/.test(t))
       return open ? pcAnswer([`Du bist schon krank gemeldet (seit ${pcDayShort(open.from)}). Ruh dich aus, gute Besserung!`]) : { unclear: { lines: ["Bist du krank? Ich habe noch nichts eingetragen."], chips: ["Ich bin krank", "Heute kein Training"] } };
@@ -269,7 +270,7 @@ function pcHealth(s) {
 
   const still = /\b(noch|immer noch|weiterhin|aber|trotzdem)\b/.test(t), almost = /\b(fast|halb|bald|demnaechst|langsam|besser|noch nicht|nicht ganz|nicht richtig|nicht so)\b/.test(t)
     // "gesund" nur, wenn er sich selbst und jetzt meint: nicht "Laufen ist gesund", "ich will gesund bleiben", "gesund essen"
-    || (well && !/\bmelde\w*\b/.test(t) && (/\b(will|moechte|wuensch\w*|hoffe|werden?|bleib\w*|ess\w*|leb\w*|koch\w*|erst|dann|fit fuer)\b/.test(t) || (/ .* /.test(t) && !/\b(bin|fuehle|seit|wieder|endlich|geschrieben|gemeldet)\b/.test(t))));
+    || (well && !/\b(melde\w*|trag\w*|eintragen)\b/.test(t) && (/\b(will|moechte|wuensch\w*|hoffe|werden?|bleib\w*|ess\w*|leb\w*|koch\w*|erst|dann|fit fuer)\b/.test(t) || (/ .* /.test(t) && !/\b(bin|fuehle|seit|wieder|endlich|geschrieben|gemeldet)\b/.test(t))));
   // Beginn nur aus "seit Montag", "Montag krank geworden", "gestern krank"; ein "bis Freitag" oder "morgen kein Lauf" gehoert nicht dazu
   const began = /\b(seit|geworden|eingefangen|erwischt|angefangen|begonnen)\b/.test(t);
   const back = (began ? pcDates(s.norm.replace(/\bbis (zum |zu |naechste\w* |einschliesslich )*\S+/g, " "), isoToday(), { back: true }).dates : s.dates).filter(d => d <= isoToday()).sort();
@@ -299,7 +300,7 @@ function pcHealth(s) {
   if (!sick && /\b(durchfall|uebergeben|schuettelfrost|gliederschmerzen|schwindel\w*|uebel|uebelkeit|bauchschmerzen)\b/.test(t)) return pcAnswer(["Damit heute kein Training. Viel trinken und ausruhen.", "Ich habe noch nichts geändert."], ["Ich bin krank", "Heute kein Training"]);
   if ((/\bwerde\b.*\bkrank\b/.test(t) && !/\bgeworden\b/.test(t)) || !sick) return pcAnswer(["Nur Schnupfen, kein Fieber: locker trainieren ist in Ordnung.", "Husten aus der Brust, Fieber oder Gliederschmerzen: kein Training."], ["Ich bin krank"]);
   // Nur wenn er wirklich sich meint: "der Plan ist krank" oder "krank sein nervt" ist keine Meldung
-  if (!/\b(bin|melde|melden|habe|fuehle|geworden|geschrieben|seit|liege|wurde|erwischt|eingefangen)\b/.test(t) && !/^((immer|noch|wieder|leider|jetzt|auch|total|richtig|echt|schon|so|sehr|eine|@[\d-]+@),? )*(krank|krankgemeldet|erkaeltet|erkaeltung|grippe|fieber|infekt|corona|covid|angina|magen ?-?darm)( (leider|wieder|echt|@[\d-]+@))*$/.test(t))
+  if (!/\b(bin|melde|melden|trag|trage|eintragen|habe|fuehle|geworden|geschrieben|seit|liege|wurde|erwischt|eingefangen)\b/.test(t) && !/^((immer|noch|wieder|leider|jetzt|auch|total|richtig|echt|schon|so|sehr|eine|@[\d-]+@),? )*(krank|krankgemeldet|erkaeltet|erkaeltung|grippe|fieber|infekt|corona|covid|angina|magen ?-?darm)( (leider|wieder|echt|@[\d-]+@))*$/.test(t))
     return { unclear: { lines: ["Bist du krank? Ich habe noch nichts eingetragen."], chips: ["Ich bin krank", "Was steht heute an?"] } };
   // Beginn: "seit Montag", "seit 3 Tagen", "gestern krank geworden"
   let from = back[0] || isoToday(), note = "";
@@ -347,7 +348,7 @@ function pcTooth(s) {
 
 const PC_AREAS = [["muskelkater", /muskelkater/], ["knie", /\bknie\w*/], ["fuss", /achilles\w*|\bferse\w*|\bfuss\w*|\bfuesse\b|sprunggelenk|\bknoechel/], ["wade", /\bwaden?\b|schienbein\w*|\bwadenkrampf/], ["ruecken", /\bruecken\w*|\bkreuz\b|hexenschuss/],
   ["arm", /\bschulter\w*|\barme?\b|ellenbogen|handgelenk|\bnacken\w*/], ["sonstiges", /\bsonstiges\b|\bhuefte\w*|\bleisten?\b|oberschenkel|\bzerrung|\bgesaess|\bsehnen?\b|\bzeh\w*|\bschmerzen\b/]];
-const PC_PAIN = /schmerz\w*|\bweh\b|\bwehgetan\b|\b(ge)?zwick\w*|\bzieht\b|\bsticht\b|\bbrennt\b|\bverletzt\b|\bgezerrt\b|zerrung|\bgeschwollen\b|\bumgeknickt\b|\bverstaucht\b|\b(verrenkt|verdreht|verhoben|ueberdehnt|blockiert)\b|muskelkater|hexenschuss|\bprobleme\b|\bentzuendet\b|\bschlimmer\b|\b([4-9]|10) von 10\b/;
+const PC_PAIN = /schmerz\w*|\bweh\b|\bwehgetan\b|\b(ge)?zwick\w*|\bzieht\b|\bsticht\b|\bbrennt\b|\bverletzt\b|\bgezerrt\b|zerrung|\bgeschwollen\b|\bumgeknickt\b|\bverstaucht\b|\b(verrenkt|verdreht|verhoben|verzogen|verspannt|geprellt|gestaucht|ueberdehnt|blockiert)\b|muskelkater|hexenschuss|\bprobleme\b|\bentzuendet\b|\bschlimmer\b|\b([4-9]|10) von 10\b/;
 const PC_PAIN_EFFECT = {
   knie: "Läufe, Sprünge und Beintraining fallen weg. Locker Rad bleibt, solange es nicht weh tut.", fuss: "Läufe, Sprünge und Beintraining fallen weg. Locker Rad bleibt, solange es nicht weh tut.",
   wade: "Läufe, Sprünge und Beintraining fallen weg. Locker Rad bleibt, solange es nicht weh tut.", muskelkater: "Zwei Tage ohne harte Einheiten und ohne Beintraining.",
@@ -398,7 +399,7 @@ function pcPainEndChange() {
 
 /* ---------- leichtere Woche ---------- */
 
-const PC_HEAVY = /\bbeine?\b.*\b(schwer|muede|kaputt|platt|tot|hinueber|blei|leer|im eimer)\b|\b(muede|tote|kaputte) beine\b|\b(habe|spuere|mit) .*\bschwere beine\b|^schwere beine$|\buebertrain\w*|\b(training|plan|woche)\b.*\bzu (viel|schwer|hart|anstrengend|heftig)\b|\bzu viel (training|gerade|im moment)\b|\b(leichte|ruhige|lockere) woche (bitte|machen|einlegen)\b|\bleichtere woche\b|\bwoche leichter\b|\bentlastungswoche\b|\bweniger (training|trainieren|machen)\b/;
+const PC_HEAVY = /\bbeine?\b.*\b(schwer|muede|kaputt|platt|tot|hinueber|blei|leer|im eimer)\b|\b(muede|tote|kaputte) beine\b|\b(habe|spuere|mit) .*\bschwere beine\b|^schwere beine$|\buebertrain\w*|\b(training|plan|woche)\b.*\bzu (viel|schwer|hart|anstrengend|heftig)\b|\bzu viel (training|gerade|im moment)\b|\b(leichte|ruhige|lockere) woche (bitte|machen|einlegen)\b|\bleichtere woche\b|\bwoche (\w+ ){0,3}(leichter|ruhiger|lockerer|entspannter)\b|\bentlastungswoche\b|\bweniger (training|trainieren|machen)\b/;
 const PC_FRESH = /\bbeine?\b.*\b(gut|top|okay|ok|frisch|erholt|fit|locker|normal|nicht mehr (schwer|muede|kaputt))\b|\bnormale woche\b|\bwoche wieder normal\b/;
 
 function pcLoad(s) {
@@ -772,7 +773,12 @@ function pcKm(s, km) {
 function pcMove(x, dates, s, count) {
   const today = isoToday(), kinds = x.kinds;
   if (!kinds.length) return null;
-  const to = x.to || (dates.length > 1 && (x.from || x.move) ? dates.find(d => d !== x.from) : dates[dates.length - 1]), src = x.from || (dates.length === 2 ? dates.find(d => d !== to) : null);
+  const to = x.to || (dates.length > 1 && (x.from || x.move) ? dates.find(d => d !== x.from) : dates[dates.length - 1]);
+  if (dates.length > 2 && x.to) {                                      // "den langen Lauf am Wochenende auf Freitag": nur an einem der Tage steht so eine Einheit
+    const has = dates.filter(d => d !== to && d >= today && dayFor(d).units.some(u => kinds.some(k => k.test(u)) && !u.isExtra && pcIsOpen(u)));
+    if (has.length === 1) dates = [has[0], to];
+  }
+  const src = x.from || (dates.length === 2 ? dates.find(d => d !== to) : null);
   if (to < today) return pcAnswer([`${pcDay(to)} ist schon vorbei.`]);
   if (s.weekOnly) return pcAnswer(["Verschieben geht nur innerhalb einer Woche (Montag bis Sonntag)."], coachNextUnits(u => kinds[0].test(u), 1).map(h => `${pcCap(pcDateWord(h.date))} ${pcNo(kinds[0].label)}`));
   if (kinds.length > 1) return { unclear: { lines: ["Eins nach dem anderen, bitte:"], chips: kinds.slice(0, 3).map(k => `${pcCap(k.label)} auf ${pcDateWord(to)}`) } };
@@ -839,6 +845,34 @@ function pcWeightUp(t) {
   return pcAnswer(["Mehr Gewicht gibt es, wenn du in allen Sätzen die obere Zahl sauber schaffst, z. B. 6 bei „4–6“.", "Dann 2,5 kg mehr, an den Beinmaschinen 5 kg. Der Trainings-Modus schlägt es dir vor. Sätze und Übungen bleiben gleich."]);
 }
 
+const PC_EXERCISE = /\b(klimmzueg\w*|liegestuetz\w*|kniebeuge\w*|kreuzheben|dips?|planks?|rudern|latzug|curls?|ausfallschritt\w*|wallballs?|beinpresse|beinstrecker|beinbeuger|wadenheben|schulterdruecken|seitheben|leg raises?|bauchroller|russian twists?|uebung\w*)\b/;
+/** "Klimmzüge waren zu leicht", "Liegestütze zu schwer": Regel fuers naechste Mal, der Plan bleibt */
+function pcEffort(t) {
+  const easy = /\bzu (leicht|einfach|wenig|locker)\b|\bschaffe\b.*\b\d+\b/.test(t), hard = /\bzu (schwer|viele?|hart|anstrengend)\b|\bnicht (ganz |alle |alles )?geschafft\b/.test(t);
+  if (easy === hard || !(PC_EXERCISE.test(t) || (easy && /\b(emom|core|beintraining|krafttraining|beine)\b/.test(t)))) return null;
+  if (easy) return pcAnswer(["Gut! Mehr gibt es, wenn du in allen Sätzen die obere Zahl sauber schaffst.", "Mit Gewicht: 2,5 kg mehr, an den Beinmaschinen 5 kg. Ohne Gewicht: 1 bis 2 Wiederholungen mehr pro Satz. Übungen und Sätze bleiben gleich."]);
+  return pcAnswer(["Dann nimm beim nächsten Mal etwas weniger: 1 bis 2 Wiederholungen oder 2,5 bis 5 kg. Sauber geht vor schwer.",
+    /\bklimmzueg/.test(t) ? "Klimmzüge: Gummiband nehmen oder langsam ablassen." : /\bliegestuetz/.test(t) ? "Liegestütze: Hände auf eine Bank stellen, das ist leichter." : "Übungen und Sätze bleiben gleich."]);
+}
+
+/** "Ich wiege 82 Kilo", "Trag 81,5 kg ein": als Gewicht eintragen, wie unter "Heute gewogen" */
+function pcWeighIn(s) {
+  const t = s.t, m = /\b(\d{2,3}(?:[._]\d)?) ?(?:kg|kilo\w*)\b/.exec(t) || (/\b(wiege|gewogen|waage)\b/.test(t) && /\b(\d{2,3}(?:[._]\d)?)\b/.exec(t));
+  if (!m || s.kinds.length || s.dates.length > 1 || s.dates.some(d => d > isoToday()) || PC_EXERCISE.test(t)) return null;
+  if (!/\b(wiege|gewicht|gewogen|waage)\b/.test(t) && !/^(@[\d-]+@ ?)?(\w+ ){0,2}(trag\w* )?(bitte )?(@[\d-]+@ ?)?\d{2,3}([._]\d)? ?(kg|kilo\w*)( ein| eintragen| bitte)*$/.test(t)) return null;
+  if (/\b(mehr|weniger|zugenommen|abgenommen|abnehmen|zunehmen|ziel\w*|will|moechte|wog|war|hatte|frueher|bis)\b/.test(t)) return null;
+  const kg = Math.round(parseFloat(m[1].replace("_", ".")) * 10) / 10, date = s.dates[0] || isoToday(), last = latestWeight(APP_DATA), day = date === isoToday() ? "heute" : pcDayShort(date);
+  if (!(kg >= 30 && kg <= 250)) return null;
+  if (manualWeightToday(date) === kg) return pcAnswer([`${fmtNum(kg)} kg sind für ${day} schon eingetragen.`]);
+  return { change: { say: `Gewicht ${day}: ${fmtNum(kg)} kg`, title: `Gewicht ${day}: ${fmtNum(kg)} kg`, lines: ["Das zählt für deinen Verlauf und für die Ernährung."],
+    warn: last && Math.abs(last.kg - kg) >= 4 ? `Zuletzt waren es ${fmtNum(last.kg)} kg. Stimmt die Zahl?` : "",
+    run: () => editOverrides({ title: `${fmtNum(kg)} kg eingetragen` }, o => { o.__plan = o.__plan || { version: 1 }; (o.__plan.bodyWeights = o.__plan.bodyWeights || {})[date] = kg; }) } };
+}
+
+const PC_WALK = /\b(spazier\w*|spaziergang\w*|gassi|wandern|gewandert|wanderung)\b/;
+const pcWalkLines = () => (isSickToday() ? ["Spazieren ist in Ordnung: langsam, warm angezogen und nur so lange, wie es dir gut tut.", "Mit Fieber bleib zu Hause."]
+  : ["Spazieren zählt als Erholung, nicht als Lauf. Am Plan ändert sich nichts.", "Deine Uhr zählt die Schritte mit."]);
+
 /** Schichten und Termine stehen im Dienstplan: hier nichts aendern, aber sagen, was eingetragen ist */
 function pcRoster(s) {
   const t = s.t, d = s.dates.find(x => x >= isoToday());
@@ -876,7 +910,12 @@ function pcStatement(s) {
   if (pain) return pain;
   const load = pcLoad(s);
   if (load && !(s.dates.length && /\bschwere beine\b/.test(s.t) && !/\bhabe\b/.test(s.t)) && !(load.change && s.dates.length && !s.weekOnly && PC_FREE.test(s.t))) return load;
-  const up = pcWeightUp(s.t) || pcRoster(s) || pcMoveAll(s);
+  if (PC_WALK.test(s.t) && !s.kinds.length && !PC_FREE.test(s.t)) return pcAnswer(pcWalkLines());
+  if (/\bseil ?(spring\w*|spruenge\w*|gesprungen)\b/.test(s.t) && PC_DONE.test(s.t) && !/\b(nicht|kein\w*)\b/.test(s.t)) return pcAnswer(["Gut! Das Seilspringen gehört zum Aufwärmen. Du musst nichts eintragen."]);
+  if (/\b(rolle|rad|fahrrad|rennrad)\b/.test(s.t) && /\b(kaputt|defekt|platten|werkstatt|inspektion)\b/.test(s.t) && !PC_MOVE.test(s.t) && !PC_FREE.test(s.t)) return pcAnswer(["Dann fällt das Rad so lange aus. Mach dafür keinen Lauf extra, das wäre zu viel für die Beine."], dayFor(isoToday()).units.some(u => pcIsOpen(u) && u.type === "rad") ? ["Heute kein Rad"] : []);
+  const tip = !s.dates.some(d => d > isoToday()) && coachTip(s);
+  if (tip) return pcAnswer(tip);
+  const up = pcEffort(s.t) || pcWeightUp(s.t) || pcWeighIn(s) || pcRoster(s) || pcMoveAll(s);
   if (up) return up;
   const shorter = s.t.replace(/\b(kuerzer|verkuerz\w*|nicht (so|ganz so|zu) (lange?|weit|viel))\b/, "");
   if (shorter !== s.t && s.kinds.some(k => ["lauf", "lang"].includes(k.k)) && !PC_NEG.test(shorter) && !PC_FREE.test(shorter) && !PC_MOVE.test(shorter)) return openSickness() ? pcAnswer(["Du bist krank gemeldet, das Training pausiert sowieso."]) : pcAnswer(["Ja, kürzer geht immer. Lauf einfach weniger.", "Dafür muss ich nichts ändern, deine Uhr trägt die echten Kilometer ein."]);
@@ -890,7 +929,7 @@ function pcStatement(s) {
   if (r) return r;
   // Ein Tag ist genannt, aber keine Einheit
   const d = s.dates.find(x => x >= isoToday());
-  if (d && !/\b(arbeit\w*|schicht\w*|dienst\w*|essen|esse|schlafen|wecker|aufsteh\w*|bett)\b/.test(s.t)) {
+  if (d && !/\b(arbeit\w*|schicht\w*|dienst\w*|essen|esse|gegessen|schlafen|wecker|aufsteh\w*|bett)\b/.test(s.t)) {
     if (/\b(kann|geht|klappt|passt|schaff\w*|packe?|will|mag|moechte)\b[^,]*\bnicht\b|\b(nichts|cancel\w*|absagen|streich\w*|loesch\w*|unterwegs|verreist|verhindert)\b|\bnicht (da|zu ?hause)\b|\bbin (ich )?weg\b|^(@[\d-]+@ ?){2,}bin ich in\b|\bbin (@[\d-]+@ ?){2,}in\b|^(@[\d-]+@ ?)+(lieber )?nicht$|^(lieber )?nicht (@[\d-]+@ ?)+$/.test(s.t)) return openSickness() && s.dates.every(x => x <= isoToday()) ? pcAnswer(["Heute ist sowieso Pause, du bist krank gemeldet. Es ändert sich nichts."]) : { unclear: { lines: [`${pcDays(s.dates.filter(x => x >= isoToday()))}: Soll das Training ausfallen?`], chips: [`${pcSayDays(s.dates.filter(x => x >= isoToday()))} kein Training`, `Was steht ${/^(heute|morgen)$/.test(pcDateWord(d)) ? "" : "am "}${pcDateWord(d)} an?`] } };
     if (/\b(training|trainier\w*|sport)\b/.test(s.t) && (s.part || /\b(spaeter|frueher|erst)\b/.test(s.t))) return { unclear: { lines: ["Welche Einheit und um wie viel Uhr?", `Schreib zum Beispiel: „Lauf ${pcDateWord(d)} um 18 Uhr“.`], chips: [`Was steht ${/^(heute|morgen)$/.test(pcDateWord(d)) ? "" : "am "}${pcDateWord(d)} an?`] } };
     if (s.time || /\btrag\w*\b.*\bein\b|\beintragen\b/.test(s.t)) return pcAnswer(["Termine und Schichten trägst du im Dienstplan ein. Hier ändere ich nur das Training."], [{ label: "Dienstplan öffnen", tab: "dienstplan" }]);

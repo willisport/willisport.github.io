@@ -611,11 +611,12 @@ def main():
     manual_weights = manual_body_weights(plan_inputs)
     weights = merge_weight_lists(device_weights, manual_weights)
 
-    # Renpho-Fallback: jeder Login (auch ein wiederverwendeter, abgelaufener Token) kann
-    # die Renpho-App auf dem Handy ausloggen (nur eine Sitzung pro Konto). Deshalb nur
-    # einmal taeglich versuchen, und nur wenn die Bridge (noch) keinen Wert von heute hat.
+    # Renpho direkt: abgeschaltet seit dem 23.12.2026. Jeder Login (auch ein wiederverwendeter, abgelaufener Token) meldet ihn in der
+    # Renpho-App auf dem Handy ab (nur eine Sitzung pro Konto), und seit die Uhr puenktlich laeuft (uhr.py), waere das jeden Morgen.
+    # Das Gewicht traegt er auf der Seite ein. Wieder einschalten: RENPHO_DIRECT: "1" beim Schritt "Sync ausfuehren" in sync.yml,
+    # dann einmal am Tag und nur, wenn von heute noch kein Wert da ist.
     RENPHO_HOUR_UTC = 4  # ~6 Uhr Berlin (Sommerzeit) - kurz nach dem ueblichen Morgen-Wiegen
-    if not weights or weights[-1]["date"] != iso_date(today):
+    if os.environ.get("RENPHO_DIRECT") == "1" and (not weights or weights[-1]["date"] != iso_date(today)):
         if datetime.now(timezone.utc).hour == RENPHO_HOUR_UTC:
             try:
                 renpho_weights = renpho_source.fetch_weight_history()

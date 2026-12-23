@@ -66,7 +66,8 @@ Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Dir
 
 GitHub startet Zeitpläne (`schedule`) hier nur alle 3 bis 8 Stunden. Deshalb gibt es `.github/workflows/uhr.yml` mit `sync/uhr.py`: Jeder Lauf startet den Abgleich, wenn etwas fällig ist (der verschickt auch die Telegram-Nachrichten), wartet bis zum nächsten Termin und startet dann seinen Nachfolger. Das Warten übernimmt die Wartezeit einer Umgebung, dabei ist kein Rechner belegt.
 
-- Telegram kommt so meist in den ersten 5 Minuten nach der eingestellten Zeit. Tagsüber (6 bis 22 Uhr) wird etwa stündlich abgeglichen, auch ohne offene Seite.
+- Telegram kommt so meist in den ersten 5 Minuten nach der eingestellten Zeit, morgens lautlos. Tagsüber (6 bis 22 Uhr) wird etwa stündlich abgeglichen, auch ohne offene Seite.
+- Die Waage (Renpho) wird nicht direkt gefragt: Jede Abfrage meldet die App auf dem Handy ab. Das Gewicht kommt von Hand, von Garmin oder über Apple Health.
 - Steht die Uhr, stellt ihr eigener Zeitplan sie nach ein paar Stunden neu. Von Hand: `gh workflow run uhr.yml`. Eine zweite Uhr beendet sich selbst.
 - Die vier Umgebungen müssen eine Wartezeit haben, sonst bleibt die Uhr mit einer Fehlermeldung stehen. Neu anlegen:
 

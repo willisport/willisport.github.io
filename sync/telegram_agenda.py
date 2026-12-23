@@ -353,12 +353,12 @@ def get_mail_summary():
     return "\n".join(lines)
 
 
-def send(text):
+def send(text, silent=False):
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     resp = requests.post(
         f"https://api.telegram.org/bot{token}/sendMessage",
-        data={"chat_id": chat_id, "text": text},
+        data={"chat_id": chat_id, "text": text, "disable_notification": "true" if silent else "false"},
         timeout=15,
     )
     resp.raise_for_status()
@@ -582,6 +582,7 @@ def due_reminders(overrides, now, state):
 
 def run_auto(now=None, send_fn=None, cfg=None):
     now = now or datetime.now(BERLIN)
+    quiet_fn = send_fn or (lambda text: send(text, silent=True))      # die Morgen-Nachricht soll da sein, aber niemanden wecken
     send_fn = send_fn or send
     try:
         overrides = load_overrides()
@@ -615,7 +616,7 @@ def run_auto(now=None, send_fn=None, cfg=None):
                 text = format_weekly(data, generated, now.date(), overrides)
             else:
                 text = build_daily(slot, now, plan, generated, overrides=overrides)
-            send_fn(text)
+            (quiet_fn if slot == "morning" else send_fn)(text)
             state[slot] = now.date().isoformat()
             sent.append(slot)
             print("gesendet:", slot)

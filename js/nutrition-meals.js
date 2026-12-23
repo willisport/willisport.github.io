@@ -150,8 +150,11 @@ function nutSessions(units) {
 }
 
 /* ---------- Uhrzeiten der Mahlzeiten ----------
-   Regeln, wichtigste zuerst: nie waehrend einer Einheit oder Fahrt; waehrend Schicht, Schule oder eines langen Termins nur "zum Mitnehmen";
+   Regeln, wichtigste zuerst: nie waehrend einer Einheit oder Fahrt; waehrend Schicht, Schule oder eines langen Termins nur "zum Mitnehmen", in einer Pruefung gar nicht;
    vor harten Einheiten gut 1,5 Stunden Abstand; bald nach dem Training essen; mindestens 2 Stunden zwischen den Mahlzeiten; moeglichst nah an den ueblichen Zeiten. */
+
+/** Zwischen zwei Terminen bleibt keine Zeit fuer den Heimweg: dann isst er dort */
+const nutStays = (a, b) => !!a && !!b && b.start - a.end >= 45 && a.to > b.from;
 
 function nutBlocks(day, sessions) {
   const out = sessions.map(s => ({ from: s.start, to: s.end, kind: "train" })), way = wayTimes(day), away = awayBlocks(day.date).filter(b => b.start < 24 * 60);
@@ -159,22 +162,25 @@ function nutBlocks(day, sessions) {
     const end = b.end <= b.start ? 24 * 60 : b.end, back = b.end <= b.start ? 24 * 60 : b.to;
     const from = i === 0 && way.depart && b.it.kind !== "termin" ? Math.min(b.from, hmToMin(way.depart)) : b.from;
     const to = i === away.length - 1 && way.back && b.it.kind !== "termin" && hmToMin(way.back) > end ? Math.max(back, hmToMin(way.back)) : back;
-    if (from < b.start) out.push({ from, to: b.start, kind: "way" });
-    out.push({ from: b.start, to: end, kind: end - b.start >= 240 ? "long" : "way", it: b.it });
-    if (to > end) out.push({ from: end, to, kind: "way" });
+    if (nutStays(away[i - 1], b)) out.push({ from: away[i - 1].end, to: b.start, kind: "gap", it: b.it });
+    else if (from < b.start) out.push({ from, to: b.start, kind: "way" });
+    const exam = /prüfung\b/i.test(b.it.title || "");                     // in einer Prüfung wird nicht gegessen, auch nicht nebenbei
+    out.push({ from: b.start, to: end, kind: end - b.start >= 240 && !exam ? "long" : "way", it: b.it });
+    if (to > end && !nutStays(b, away[i + 1])) out.push({ from: end, to, kind: "way" });
   });
   return out;
 }
 
 /** Beste vier Zeiten: [{min, togo, it}]; gerechnet ueber alle Moeglichkeiten im Viertelstunden-Raster */
 function nutMealTimes(day, sessions, raceStart = null) {
-  const blocks = nutBlocks(day, sessions), work = blocks.filter(b => b.kind === "long");
+  const blocks = nutBlocks(day, sessions), work = blocks.filter(b => b.kind === "long" || b.kind === "gap");
   const main = sessions.filter(s => s.main).concat(raceStart == null ? [] : { start: raceStart, end: 24 * 60, hard: true });      // vor dem Start essen wie vor einer harten Einheit
   const spots = [];
   for (let t = 5 * 60 + 30; t <= 22 * 60 + 45; t += 15) {
-    const hit = blocks.filter(b => t < b.to && t + NUT_MEAL_MIN > b.from), long = hit.find(b => b.kind === "long");
+    const hit = blocks.filter(b => t < b.to && t + NUT_MEAL_MIN > b.from), long = hit.find(b => b.kind === "long"), gap = hit.find(b => b.kind === "gap");
     if (!hit.length) spots.push({ min: t, togo: false });
     else if (hit.length === 1 && long && t >= long.from + 45 && t + NUT_MEAL_MIN <= long.to - 30) spots.push({ min: t, togo: true, it: long.it });
+    else if (hit.length === 1 && gap && t + NUT_MEAL_MIN <= gap.to - 15) spots.push({ min: t, togo: true, it: gap.it });
   }
   const cost = (slot, s) => {
     let c = Math.abs(s.min - slot.min) * (slot.key === "breakfast" && s.min < slot.min ? 1.3 : 1) + (s.togo ? (slot.key === "snack" ? 25 : 50) : 0);

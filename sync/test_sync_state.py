@@ -380,6 +380,17 @@ class DataTexts(SyncBox):
         self.assertEqual([w["weightKg"] for w in data["performance"]["weeks"][-2:]], [81.0, 80.0])
         self.assertEqual(data["today"]["body"]["weightDate"], "2026-10-13")
 
+    def test_renpho_is_only_asked_when_switched_on(self):
+        asked = []
+        with mock.patch.object(sync.renpho_source, "fetch_weight_history", lambda: asked.append(1) or []):
+            for hour in range(3, 7):
+                self.sync(f"2026-12-24 {hour:02d}:30")
+            self.assertEqual(asked, [])
+            with mock.patch.dict(os.environ, {"RENPHO_DIRECT": "1"}):
+                for hour in range(3, 7):
+                    self.sync(f"2026-12-25 {hour:02d}:30")
+            self.assertEqual(len(asked), 1)
+
     def test_workout_state_is_encrypted_and_never_lost(self):
         self.sync("2026-10-13 08:00")
         raw = (self.data / "garmin-workouts.enc.json").read_text(encoding="utf-8")

@@ -35,6 +35,18 @@ class Config(unittest.TestCase):
         self.assertEqual((cfg["weekly"]["day"], cfg["weekly"]["time"]), (6, "20:00"))
 
 
+class Sound(unittest.TestCase):
+    def test_only_the_morning_message_is_silent(self):
+        for hour, silent in ((5, "true"), (20, "false")):
+            posts = []
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ta, "STATE_PATH", os.path.join(tmp, "s.json")), \
+                    mock.patch.object(ta, "load_overrides", lambda: {}), mock.patch.object(ta, "build_daily", lambda *a, **k: "Text"), \
+                    mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}), \
+                    mock.patch.object(ta.requests, "post", lambda url, data, timeout: posts.append(data) or mock.Mock()):
+                ta.run_auto(at(2026, 10, 6, hour, 40), None, CFG)
+            self.assertEqual([p["disable_notification"] for p in posts], [silent])
+
+
 class DueSlots(unittest.TestCase):
     def test_not_due_before_time(self):
         self.assertEqual(ta.due_slots(CFG, at(2026, 10, 6, 5, 20), {}), [])

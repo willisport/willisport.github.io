@@ -39,7 +39,7 @@ function telegramSettingsHtml() {
     <details class="card fold-card" id="dp-telegram" data-dkey="dp-telegram">
       <summary class="card-head"><span class="card-title">Telegram</span><span class="card-note">${on ? `täglich ${escapeHtml(on)}` : "keine Tagesnachricht"}</span>${icon("down", 18)}</summary>
       <div class="dp-form">${f("morning.on")}${f("morning.time")}${f("evening.on")}${f("evening.time")}${f("weekly.on")}${f("weekly.day")}${f("weekly.time")}</div>
-      <p class="card-note">Eine Nachricht kann bis zu 2 Stunden später kommen.</p>
+      <p class="card-note">Eine Nachricht kommt meist in den ersten 5 Minuten nach der Uhrzeit. Morgens kommt sie lautlos, damit sie dich nicht weckt.</p>
     </details>`;
 }
 
