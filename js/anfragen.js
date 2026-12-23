@@ -8,7 +8,7 @@ const REQ_MAX_CHARS = 1000;
 /* ---------- laden ---------- */
 
 async function reqGet(path) {
-  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/${path}`, { headers: { Accept: "application/vnd.github+json" } });
+  const res = await fetch(ghApi(path), { headers: { Accept: "application/vnd.github+json" } });
   if (res.status === 403 || res.status === 429) throw new Error("GitHub macht gerade Pause (zu viele Abfragen). In einer Stunde geht es wieder.");
   if (!res.ok) throw new Error(`GitHub antwortet nicht richtig (${res.status}).`);
   return res.json();

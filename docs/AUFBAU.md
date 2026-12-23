@@ -20,9 +20,10 @@ data/plan.enc.json
 
 Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Direkt von `raw.githubusercontent.com/…/main/…` kommt bis zu 5 Minuten lang die alte Datei, auch mit `?cb=`. Darum fragt die Seite erst die GitHub-API nach dem letzten Commit und holt die Datei unter dessen Kennung.
 
+- Auch die API gibt für dieselbe Adresse bis zu 60 Sekunden lang dieselbe Antwort heraus. Darum läuft jede Frage über `ghApi(...)`, das ein `cb=` anhängt. Hier hilft es, bei `raw…/main` nicht.
 - Die API erlaubt 60 Fragen pro Stunde und Internet-Anschluss. Die letzten 25 sind für Speichern, Sync und Logins reserviert.
 - Ist sie aufgebraucht oder nicht erreichbar, gilt wieder `main`. „Speichert …“ steht dann bis zu 5 Minuten da. Verloren geht nichts.
-- Übliche Zeiten: Gespeichertes ist nach etwa 15 Sekunden bestätigt, ein Sync nach etwa 30 bis 60.
+- Übliche Zeiten: Gespeichertes ist nach etwa 20 Sekunden bestätigt, ein Sync nach etwa 30 bis 60.
 
 ## Wo was steht
 

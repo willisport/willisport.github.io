@@ -27,7 +27,7 @@ const LOGINS_UI = {
 
 async function fetchLoginRequests() {
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/issues?labels=login-request&state=open&per_page=20`, {
+    const res = await fetch(ghApi("issues?labels=login-request&state=open&per_page=20"), {
       headers: { Accept: "application/vnd.github+json" }, cache: "no-store",
     });
     if (!res.ok) throw new Error(`GitHub antwortete mit ${res.status}`);

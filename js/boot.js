@@ -48,6 +48,9 @@ const HEAD_SPARE = 25;
 /** Wartet gerade jemand auf ein Ergebnis? Dann immer neu fragen, sonst reicht eine Antwort, die 15 s alt ist. */
 const headUrgent = () => !!SYNC_UI.running || STORE.posted.length > 0 || (typeof LOGINS_UI !== "undefined" && LOGINS_UI.busy);
 
+/** Adresse der GitHub-API. Ohne ?cb= kommt bis zu 60 s lang dieselbe alte Antwort, und sie zaehlt trotzdem (gemessen am 23.12.2026). */
+const ghApi = (path) => `https://api.github.com/repos/${GITHUB_REPO}/${path}${path.includes("?") ? "&" : "?"}cb=${Date.now()}`;
+
 /** Kennung des letzten Commits; "" = gerade nicht zu erfahren */
 function newestCommit(maxAge = headUrgent() ? 3000 : 15000) {
   const now = Date.now();
@@ -60,7 +63,7 @@ function newestCommit(maxAge = headUrgent() ? 3000 : 15000) {
 async function askCommit() {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/commits/main`, { cache: "no-store", headers: { Accept: "application/vnd.github.sha" }, signal: ctl.signal });
+    const res = await fetch(ghApi("commits/main"), { cache: "no-store", headers: { Accept: "application/vnd.github.sha" }, signal: ctl.signal });
     const sha = res.ok ? (await res.text()).trim() : "", now = Date.now();
     const left = parseInt(res.headers.get("x-ratelimit-remaining"), 10), reset = parseInt(res.headers.get("x-ratelimit-reset"), 10) * 1000;
     if (Number.isFinite(left)) HEAD.left = left;
@@ -101,7 +104,7 @@ async function fetchNewest(path, maxAge) {
 }
 async function fetchFreshFile(path) { return (await fetchNewest(path)).file; }
 function fetchFileViaGithubApi(path) {
-  return fetchJson(`https://api.github.com/repos/${GITHUB_REPO}/contents/${path}`, NET_MS, { headers: { Accept: "application/vnd.github.raw+json" } });
+  return fetchJson(ghApi(`contents/${path}`), NET_MS, { headers: { Accept: "application/vnd.github.raw+json" } });
 }
 
 /** Letzter Stand vom Geraet (Zwischenspeicher des Service Workers, weiterhin verschluesselt) oder null */
