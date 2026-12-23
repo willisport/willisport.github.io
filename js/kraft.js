@@ -191,8 +191,5 @@ function renderKraft(data) {
   const s = openSickness();
   document.getElementById("tab-kraft").innerHTML = `
     ${s ? `<p class="wk-note">${icon("sick", 18)}<span>Krank seit ${fmtDateShort(s.from)}: kein Krafttraining.</span></p>` : ""}
-    <div class="wk-cols">
-      <div class="stack">${strengthTodayHtml()}</div>
-      <div class="stack">${strengthWeekHtml()}${weightsCardHtml()}${kraftLibraryHtml(data)}</div>
-    </div>`;
+    ${widgetCols("kraft", "wk-cols", [["today", "Nächstes Krafttraining", strengthTodayHtml()]], [["week", "Diese Woche", strengthWeekHtml()], ["weights", "Gewichte", weightsCardHtml()], ["library", "Übungen ändern", kraftLibraryHtml(data)]])}`;
 }

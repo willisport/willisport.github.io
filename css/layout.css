@@ -1,0 +1,26 @@
+/* Karten selbst verschieben (js/layout.js) */
+.lay-open { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 20px auto 4px; padding: 8px 20px; border: 0; border-radius: 999px; background: var(--fill-soft); color: var(--text-dim); font: 600 14.5px/1.2 var(--font-body); cursor: pointer; }
+.lay-open:hover { color: var(--text); }
+[id^="tab-"]:has(#layout-edit) > :not(#layout-edit):not(:has(#layout-edit)), .today-stack:has(> #layout-edit) > :not(#layout-edit) { display: none; }   /* beim Anpassen nur die Kacheln */
+.lay .card-title { margin: 0 0 4px; }
+.lay .card-note { margin: 0; }
+.lay-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: var(--gap); }
+.lay-cols.is-wide { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+.lay-cols.is-wide .lay-col { min-height: 180px; padding: 14px; border: 1.5px dashed var(--border); border-radius: 20px; }
+.lay-col h3 { margin: 0 4px 4px; font: 650 14px/1.3 var(--font-body); color: var(--text-dim); }
+.lay-tile { display: flex; align-items: center; gap: 12px; min-height: 56px; margin-top: 8px; padding-right: 6px; border-radius: 14px; background: var(--surface-1); color: var(--text); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lay-hold { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 6px 0 6px 16px; touch-action: none; cursor: grab; }   /* hier anfassen; ueber den Pfeilen laesst sich die Seite rollen */
+.lay-grip { flex: none; width: 14px; height: 21px; opacity: .55; background: radial-gradient(circle at 3.5px 3.5px, currentColor 1.8px, transparent 2.2px) 0 0 / 7px 7px; }
+.lay-name { flex: 1; min-width: 0; font: 600 15.5px/1.3 var(--font-body); }
+.lay-name small { display: block; font-size: 12.5px; font-weight: 450; color: var(--text-dim); }
+.lay-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -10px; border: 0; border-radius: 12px; background: none; color: var(--text); cursor: pointer; }
+.lay-btn:hover:not(:disabled) { background: var(--fill-soft); }
+.lay-btn:disabled { opacity: .25; cursor: default; }
+.lay-btn[data-lay-move="up"] svg { transform: rotate(180deg); }
+.lay-tile.is-moved { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+.lay-tile.is-dragged { opacity: .3; }
+.lay-ghost { position: fixed; left: 0; top: 0; z-index: 500; margin: 0; opacity: 1; pointer-events: none; cursor: grabbing; box-shadow: 0 16px 40px rgba(0, 0, 0, .45), inset 0 0 0 2px var(--accent-fill); }
+.lay-mark { height: 4px; margin-top: 8px; border-radius: 4px; background: var(--accent-fill); }
+.lay-reset { display: block; margin: 12px auto 0; }
+.lay-bar { position: sticky; bottom: 16px; z-index: 30; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; max-width: 520px; margin: 12px auto 0; padding: 10px; border-radius: 20px; background: var(--surface-1); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); }
+@media (max-width: 960px) { .lay-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }

@@ -156,10 +156,8 @@ function perfValuesHtml(data) {
 
 function renderPerformance(data) {
   document.getElementById("tab-performance").innerHTML = `
-    <div class="wv-cols">
-      <div class="stack">${courseCardHtml(data)}${paceCardHtml(data)}</div>
-      <div class="stack">${perfValuesHtml(data)}${shoesCardHtml(data)}${perfFtpCardHtml(data)}${perfExtrasHtml(data)}</div>
-    </div>`;
+    ${widgetCols("performance", "wv-cols", [["course", "Laufkilometer", courseCardHtml(data)], ["pace", "Tempo bei gleichem Puls", paceCardHtml(data)]],
+      [["values", "Deine Werte", perfValuesHtml(data)], ["shoes", "Laufschuhe", shoesCardHtml(data)], ["ftp", "FTP und Zonen", perfFtpCardHtml(data)], ["weeks", "Zahlen je Woche", perfExtrasHtml(data)]])}`;
 }
 
 /* ---------- Verlauf: letzte Woche ---------- */
@@ -281,8 +279,5 @@ function sessionLogHtml(data) {
 
 function renderVerlauf(data) {
   document.getElementById("tab-verlauf").innerHTML = `
-    <div class="wv-cols">
-      <div class="stack">${weekReviewHtml(data)}${sessionLogHtml(data)}</div>
-      <div class="stack">${bodyTrendsHtml(data)}${wellbeingCardHtml()}</div>
-    </div>`;
+    ${widgetCols("verlauf", "wv-cols", [["review", "Rückblick auf die Woche", weekReviewHtml(data)], ["log", "Letzte Einheiten", sessionLogHtml(data)]], [["body", "Schlaf, Puls und Gewicht", bodyTrendsHtml(data)], ["wellbeing", "Knie, letzte 30 Tage", wellbeingCardHtml()]])}`;
 }

@@ -20,7 +20,7 @@ function userIsBusy(calmMs = 15000) {
   const ae = document.activeElement;
   if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return true;
   const dirty = document.getElementById("dp-dirty-bar");
-  if (dirty && !dirty.hidden) return true;
+  if ((dirty && !dirty.hidden) || document.getElementById("layout-edit")) return true;      // Dienstplan oder Anordnung noch nicht gespeichert
   return Date.now() - LAST_USER_ACTION < calmMs;
 }
 async function waitUntilIdle(calmMs = 15000, maxMs = 300000) {

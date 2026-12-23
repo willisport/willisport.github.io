@@ -268,18 +268,10 @@ function renderWoche() {
   const wk = PLAN_DATA && PLAN_DATA.weeks && PLAN_DATA.weeks[monday];
   document.getElementById("tab-woche").innerHTML = `
     ${weekHeadHtml(monday, keys)}
-    <div class="wk-cols">
-      <div class="stack">
-        ${weekProgressHtml(monday, days)}
-        ${weekNotesHtml(monday, days)}
-        <section class="card wk-days" id="wk-days">${days.map(d => dayRowHtml(d, wk && wk.meta)).join("")}</section>
-      </div>
-      <div class="stack">
-        ${weekRunControlHtml(monday)}
-        ${seasonFoldHtml()}
-        ${allWeeksFoldHtml(monday)}
-      </div>
-    </div>`;
+    ${widgetCols("woche", "wk-cols", [
+      ["progress", "Fortschritt der Woche", weekProgressHtml(monday, days) + weekNotesHtml(monday, days)],
+      ["days", "Die sieben Tage", `<section class="card wk-days" id="wk-days">${days.map(d => dayRowHtml(d, wk && wk.meta)).join("")}</section>`],
+    ], [["km", "Laufkilometer ändern", weekRunControlHtml(monday)], ["season", "Saison", seasonFoldHtml()], ["all", "Alle Wochen", allWeeksFoldHtml(monday)]])}`;
   if (WOCHE_VIEW.allOpen) placeAllWeeks(false);
 }
 

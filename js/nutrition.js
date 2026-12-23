@@ -220,10 +220,10 @@ function renderErnaehrung() {
   const n = nutDay(NUT_VIEW.date || today);
   root.innerHTML = `
     ${nutDaysHtml(n.iso)}
-    <div class="wv-cols">
-      <div class="stack">${nutGoalCardHtml(n)}${n.day.known || n.day.agenda.length ? "" : '<p class="card-note wv-missing">Für diesen Tag gibt es noch keinen Plan. Gerechnet ist ein Ruhetag.</p>'}${nutMealsCardHtml(n)}</div>
-      <div class="stack">${foldCardHtml("nut-foods", "Wie viel steckt wo drin?", "", `<div id="nut-foods">${nutFoodListHtml()}</div>`, window.innerWidth >= 1180)}${nutSettingsHtml(n.st)}</div>
-    </div>`;
+    ${widgetCols("ernaehrung", "wv-cols", [
+      ["goal", "Ziel für den Tag", nutGoalCardHtml(n) + (n.day.known || n.day.agenda.length ? "" : '<p class="card-note wv-missing">Für diesen Tag gibt es noch keinen Plan. Gerechnet ist ein Ruhetag.</p>')],
+      ["meals", "Mahlzeiten", nutMealsCardHtml(n)],
+    ], [["foods", "Wie viel steckt wo drin?", foldCardHtml("nut-foods", "Wie viel steckt wo drin?", "", `<div id="nut-foods">${nutFoodListHtml()}</div>`, window.innerWidth >= 1180)], ["settings", "Einstellungen", nutSettingsHtml(n.st)]])}`;
   const row = document.getElementById("nu-days"), on = row && row.querySelector(".is-on");
   if (on) row.scrollLeft = n.iso === today ? 0 : on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
 }

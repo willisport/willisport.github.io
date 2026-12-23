@@ -41,6 +41,7 @@ Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Dir
 | Sätze an den Coach verstehen | `js/plan-command.js` |
 | Design, Farben, Schriftgröße | `js/theme.js`, `js/settings.js`, `css/plain.css` (schlicht), `css/glow.css` (klassisch) |
 | Je Tab | `js/heute.js`, `woche.js`, `kraft.js`, `nutrition.js`, `werte.js`, `coach.js`, `plan-ui.js`, `anfragen.js`, `logins.js` |
+| „Anpassen“: Karten selbst verschieben | `js/layout.js`, `css/layout.css`; die Seiten übergeben ihre Karten an `widgetCols(Seite, Klasse, links, rechts)`, je `[Kennung, Name, HTML]`. Kennungen nie umbenennen, sonst geht die gemerkte Stelle verloren. Gemerkt in `__plan.layout` (Gäste: im Browser), getrennt für Handy (`p`) und PC (`w`) |
 | Planer | `sync/planner.py`, `sync/planner_allrounder.py`, Regeln in `docs/TRAININGSREGELN.md` |
 | Was ist dran, was ist erledigt (Sync, Garmin, Telegram) | `sync/plan_match.py` |
 | Wann laufen Abgleich und Telegram | `sync/uhr.py`, `.github/workflows/uhr.yml` |

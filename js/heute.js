@@ -406,7 +406,7 @@ function keyTodoHtml() {
 function renderHeute(data) {
   const t = data.today, day = dayFor(t.date), evening = nowMin() >= 17 * 60, sick = !!openSickness(), owner = CURRENT_ROLE === "owner";
   const resume = window.Workout && window.Workout.resumeCardHtml ? window.Workout.resumeCardHtml() : "";
-  const today = sick ? "" : nextCardHtml(day), tomorrow = tomorrowCardHtml(), chips = countdownChipsHtml();
+  const today = sick ? "" : nextCardHtml(day), later = ["tomorrow", "Morgen", tomorrowCardHtml()], plan = ["day", "Dein Tag", dayCardHtml(day)], chips = countdownChipsHtml();
   document.getElementById("tab-heute").innerHTML = `
     <div class="page-head today-head">
       <div class="page-eyebrow"><span id="greeting">${escapeHtml(greetingText())}</span> · ${escapeHtml(weekInfoText(t.date))}</div>
@@ -420,21 +420,13 @@ function renderHeute(data) {
       ${sickCardHtml(day)}
       ${comebackCardHtml()}
       ${noticesHtml(data, day)}
-      <div class="today-cols">
-        <div class="stack">
-          ${today}
-          ${evening ? tomorrow : ""}
-          ${dayCardHtml(day)}
-          ${evening ? "" : tomorrow}
-        </div>
-        <div class="stack">
-          ${checkinCardHtml(data)}
-          ${recoveryCardHtml(t)}
-          ${owner && typeof todayNutritionCardHtml === "function" ? todayNutritionCardHtml(data) : ""}
-          ${bodyCardHtml(data)}
-          ${owner ? noteCardHtml(t) : ""}
-        </div>
-      </div>
+      ${widgetCols("heute", "today-cols", [["next", "Als Nächstes", today], ...(evening ? [later, plan] : [plan, later])], [
+        ["checkin", "Wie fühlst du dich?", checkinCardHtml(data)],
+        ["recovery", "Erholung und Schlaf", recoveryCardHtml(t)],
+        ...(owner ? [["food", "Essen heute", typeof todayNutritionCardHtml === "function" ? todayNutritionCardHtml(data) : ""]] : []),
+        ["body", "Körperwerte", bodyCardHtml(data)],
+        ...(owner ? [["note", "Notiz für heute", noteCardHtml(t)]] : []),
+      ])}
     </div>`;
   const mic = document.getElementById("note-mic-btn"), note = document.getElementById("daily-note");
   if (mic && note) {
