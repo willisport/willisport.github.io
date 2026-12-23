@@ -223,8 +223,9 @@ function coachAnswer(s, data = APP_DATA) {
   if (has(/\brueckgaengig\b/)) return coachTell(COACH_LOG.some(e => e.undo) ? ["Tippe bei der Änderung hier unten auf „Rückgängig“."] : ["Hier gibt es gerade nichts zum Zurücknehmen."]);
   if (has(/\berinner\w*\b/)) return coachTell(["Erinnern kann ich dich hier nicht."]);
   if (PC_WALK.test(t) && !s.kinds.length) return coachTell(pcWalkLines());
+  if (/^ich bin (wieder (da|hier|zurueck)|zurueck)$/.test(t)) return coachTell(open ? ["Schön, dass du da bist! Du bist noch krank gemeldet.", "Sind Fieber und Husten weg?"] : ["Schön, dass du da bist!"], open ? ["Ich bin wieder gesund", "Wann darf ich wieder trainieren?"] : ["Was steht heute an?"]);
   const tip = coachTip(s);
-  if (tip) return coachTell(tip, has(/\balkohol|bier|wein|party|feiern\b/) ? ["Was steht morgen an?"] : []);
+  if (tip) return coachTell(tip, has(/\b(alkohol|bier|wein|party|feiern)\b/) ? ["Was steht morgen an?"] : []);
   if (has(/\bzu ?hause\b|\bdaheim\b/) && has(/\b(machen|trainieren|training|ueben)\b/) && has(/\bwas\b|\bwie\b|\bwelche\w*\b/) && !day) return coachTell(isSickToday() ? ["Gerade nur ausruhen, du bist krank gemeldet."] : ["Zu Hause gehen Core (16 Minuten), Mobility (10 Minuten) und das Rad.", "Beine, EMOM und Schulter/Arme brauchen das Studio."], isSickToday() ? [] : ["Wann ist Core?"]);
   if (has(/\b(gym|studio)\b/) && has(/\bvor der (arbeit|schicht)\b/)) {
     let iso = day || today;
@@ -240,6 +241,8 @@ function coachAnswer(s, data = APP_DATA) {
   if (has(/\b(kreatin|creatin|supplement\w*|vitamin\w*|magnesium|booster)\b/)) return coachTell(["Kreatin: 3 bis 5 g am Tag sind gut untersucht und helfen bei der Kraft. Es kann das Gewicht um 1 bis 2 kg erhöhen (Wasser).", "Alles andere brauchst du nur bei einem Mangel. Im Zweifel Arzt oder Apotheke fragen."]);
   if (s.kinds.some(k => ["push", "pull"].includes(k.k))) return coachTell(["Push und Pull gibt es im aktuellen Plan nicht mehr. Dafür kommen EMOM und Schulter/Arme.", "Kurz und mit wenig Muskelkater, damit Läufe und Beine frisch bleiben."], ["Wann ist EMOM?", "Wann ist Schulter/Arme?"]);
 
+  if (has(/\b(arzt|aerztin|doktor)\b/) && (s.question ? has(/\b(muss|soll|sollte|wann|lieber|besser|oder|abwarten)\b/) : has(/\b(soll|sollte|lieber|besser|abwarten)\b/)) && !PC_PAIN.test(t)) return coachTell(["Zum Arzt, wenn eins davon stimmt:", ["1.", "Fieber länger als 3 Tage"], ["2.", "Luftnot, Druck in der Brust oder Blut beim Husten"], ["3.", "nach Tagen wieder schlimmer statt besser"], ["4.", "Husten länger als 3 Wochen"], "Abends und am Wochenende: 116 117. Bei starker Luftnot sofort 112."], open ? ["Wann darf ich wieder trainieren?"] : []);
+
   // Zaehne, krank, Schmerzen
   const tooth = pcAlarm(t) || pcTooth(s), up = pcEffort(t) || pcWeightUp(t);
   if (tooth) return tooth.answer;
@@ -250,7 +253,7 @@ function coachAnswer(s, data = APP_DATA) {
   }
   // "Ich bin wieder fit, kann ich heute laufen?" ist ohne Krankmeldung eine ganz normale Frage nach dem Plan
   const fitAgain = !open && has(/\b(fit|gesund)\b/) && has(/\bwieder\b/) && has(/\b(kann|darf|soll|sollte)\b/) && !PC_SICK.test(t) && !PC_SYMPTOM.test(t);
-  if (!fitAgain && (has(/\b(krank|krankgemeldet|gesund|husten|huste|fieber|erkaelt\w*|infekt|schnupfen|grippe|halsschmerzen|halsweh|halskratz\w*|kopfschmerzen|kopfweh|nase|durchfall|uebel\w*)\b/) || (has(/\bfit\b/) && has(/\bwieder\b/)) || (open && has(/\b(trainier\w*|weiter|sport|anfangen|einsteigen|laufen)\b/) && has(/\bwieder|weiter\b/)))) {
+  if (!fitAgain && (has(/\b(krank|krankgemeldet|gesund|husten|huste|fieber|erkaelt\w*|infekt|schnupfen|grippe|halsschmerzen|halsweh|halskratz\w*|kopfschmerzen|kopfweh|nase|durchfall|uebel\w*)\b/) || (has(/\bfit\b/) && has(/\bwieder\b/)) || (open && has(/\bwieder|weiter\b/) && (has(/\b(trainier\w*|weiter|sport|anfangen|einsteigen|laufen)\b/) || ((!day || day <= tomorrow) && !has(/\bmuss\b/) && has(/\b(training|anfange|fange|starte\w*|einsteige|loslegen|los)\b|\bdarf ich (endlich |schon |dann )?wieder$/)))))) {
     if (!open && has(/\bwann\b/) && has(/\b(gesund|fit)\b/)) return coachTell(["Du bist nicht krank gemeldet, der Plan läuft normal."], ["Ich bin krank"]);
     return coachTell(coachSickLines(t), open ? ["Ich bin wieder gesund"] : /\bich bin krank\b|\bbin krank\b/.test(t) && !/\b(wenn|falls)\b/.test(t) ? ["Ich bin krank"] : []);
   }
@@ -274,7 +277,7 @@ function coachAnswer(s, data = APP_DATA) {
     return coachTell([`Spätestens um ${minToHm((up - 510 + 1440) % 1440)} Uhr ins Bett`, `Dann hast du 8 Stunden Schlaf, bevor du ${iso === tomorrow ? "morgen" : `am ${pcDay(iso)}`} um ${minToHm(up)} Uhr aufstehst (30 Minuten zum Einschlafen).`, "Eine Stunde vorher Handy weg und Licht runter hilft am meisten."]);
   }
   if (has(/\b(wecker|aufstehen|aufstehn|aufwachen|klingelt|raus aus dem bett|ausschlafen|wecken)\b|\bwann muss ich (@[\d-]+@ )?raus\b/)) return coachTell(coachWakeLines(day || (nowMin() < 6 * 60 ? today : tomorrow)));
-  if (has(/\b(losfahren|abfahrt|abfahren|wegfahren|losgehen|aus dem haus)\b|\bmuss ich (@[\d-]+@ )?(dann )?(los|weg)\b|\bwann (@[\d-]+@ )?los\b|\blos muessen\b|\blos muss\b/)) {
+  if (has(/\b(losfahren|abfahrt|abfahren|wegfahren|losgehen|aus dem haus)\b|\bmuss ich (@[\d-]+@ )?((dann|wieder) )?(los|weg)\b|\bwann (@[\d-]+@ )?los\b|\blos muessen\b|\blos muss\b/)) {
     if (day) { const l = coachLeaveLines(day); return l ? coachTell(l, ["Wann klingelt der Wecker?"]) : coachTell([`${coachOn(day)}: Du musst nicht weg.`], ["Wann muss ich arbeiten?"]); }
     for (let i = 0; i < 14; i++) {
       const iso = isoAddDays(today, i), l = coachLeaveLines(iso), dep = wayTimes(dayFor(iso)).depart;
@@ -508,6 +511,8 @@ function coachFeastAnswer(s, raw) {
 function coachReply(raw) {
   let s = pcRead(raw);
   if (!s.question) s = pcRead(coachFeastDays(raw));
+  const again = s.question && !s.maybe && pcWellAgain(s);      // "Bin wieder fit, was steht morgen an?"
+  if (again && again.change) return { kind: "aenderung", change: again.change };
   if (!s.question && !s.maybe) {
     const r = pcStatement(s);
     if (r && r.change && isSickToday() && / auf heute$/.test(r.change.say)) return { kind: "antwort", ...coachTell(["Heute noch nicht. Ab morgen geht es ganz locker los."], ["Was steht morgen an?"]) };      // gerade gesund gemeldet: heute zeigt der Plan noch Pause, die Einheit waere weg

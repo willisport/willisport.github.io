@@ -254,6 +254,7 @@ const PC_NOT_GONE = /\b(nicht|fast|kaum) (ganz |richtig )?(weg|vorbei|ueberstand
 function pcHealth(s) {
   const t = s.t, well = /\b(gesund|fit|genesen|auskuriert)\b/.test(t), sick = PC_SICK.test(t), sym = PC_SYMPTOM.test(t), open = openSickness();
   const allGone = sym && /\balles (ist )?((jetzt|heute|wieder|komplett|schon) )*(weg|vorbei|ueberstanden|gut)\b/.test(t);      // die Krankheit ist weg, nicht das Training
+  if (open && well && !sick && !sym && !/\b(ich|bin|mich|mir|fuehle?)\b/.test(t) && PC_AREAS.some(([, re]) => re.test(t))) return pcStillHurt() || pcAnswer(["Schön! An deinem Plan ändert das nichts."]);      // "Mein Knie ist wieder fit"
   if (!sick && !(open && well) && !allGone && PC_FREE.test(t) && s.dates.length) return null;      // "Kopfschmerzen, heute kein Training": der Wunsch gilt
   if (!well && !sick && !sym) {
     if (/\bmir (geht es|ist)\b[^,]*\b(nicht (so )?(gut|besser)|schlecht\w*|mies|elend|uebel)\b|\bliege flach\b|\bpositiv getestet\b|\bangeschlagen\b|\bunwohl\b|\bfuehle?\b[^,]*\bnicht (so |ganz |besonders |richtig |wirklich |mehr |sehr |gerade )*(gut|wohl|besser)\b|\bgekotzt\b/.test(t))
@@ -268,7 +269,7 @@ function pcHealth(s) {
   const day = open ? daysBetweenIso(open.from, isoToday()) + 1 : 0, since = open ? `seit ${pcDayShort(open.from)}, Tag ${day}` : "";
   if ((PC_OTHERS.test(t) && !/\bbin\b/.test(t)) || (PC_OTHER_NAME.test(t) && !/\b(ich|mich|mir|bin)\b/.test(t))) return well && !sick ? pcAnswer(["Schön! An deinem Plan ändert das nichts."]) : pcAnswer(["Gute Besserung an die Person! An deinem Plan ändert das nichts.", "Springst du auf der Arbeit ein? Dann trag die Schicht im Dienstplan ein."], [{ label: "Dienstplan öffnen", tab: "dienstplan" }]);
 
-  const still = /\b(noch|immer noch|weiterhin|aber|trotzdem)\b/.test(t), almost = /\b(fast|halb|bald|demnaechst|langsam|besser|noch nicht|nicht ganz|nicht richtig|nicht so)\b/.test(t)
+  const still = /\b(noch|immer noch|weiterhin|aber|trotzdem)\b/.test(t), almost = /\b(fast|halb|bald|demnaechst|langsam|besser|noch nicht|nicht ganz|nicht richtig|nicht so)\b|\b(?!100\b)\d+ ?(%|prozent)/.test(t)
     // "gesund" nur, wenn er sich selbst und jetzt meint: nicht "Laufen ist gesund", "ich will gesund bleiben", "gesund essen"
     || (well && !/\b(melde\w*|trag\w*|eintragen)\b/.test(t) && (/\b(will|moechte|wuensch\w*|hoffe|werden?|bleib\w*|ess\w*|leb\w*|koch\w*|erst|dann|fit fuer)\b/.test(t) || (/ .* /.test(t) && !/\b(bin|fuehle|seit|wieder|endlich|geschrieben|gemeldet)\b/.test(t))));
   // Beginn nur aus "seit Montag", "Montag krank geworden", "gestern krank"; ein "bis Freitag" oder "morgen kein Lauf" gehoert nicht dazu
@@ -320,6 +321,33 @@ function pcHealthyChange() {
   return { say: "Ich bin wieder gesund", title: "Wieder gesund ab heute", plan: true,
     lines: same ? ["Die Krankmeldung von heute wird gelöscht, der Plan läuft normal weiter."] : ["Heute ist noch Pause, ab morgen geht es ganz locker los.", "Danach steigt die Belastung in den ersten zwei Wochen Schritt für Schritt."],
     warn: "Nur wenn Fieber und Husten weg sind und du dich seit gestern gut fühlst.", run: () => reportHealthy() };
+}
+
+/* Krank gemeldet und er sagt, dass es vorbei ist: "Alles weg", "Krankheit vorbei", "Bin wieder topfit, was steht morgen an?" */
+const PC_GONE = /\balles (ist )?((jetzt|heute|nun|wieder|komplett|schon|endlich|auch) )*(weg|vorbei|ueberstanden|rum)\b/;
+const PC_WELL = /\bkrankheit\b.*\b(weg|vorbei|ueberstanden|rum)\b|\b(topfit|kerngesund|putzmunter|einsatzbereit|einsatzfaehig|startklar)\b|\bwieder ((ganz|voll|komplett|richtig|total|voellig) )?(fit|gesund|auf dem damm|auf den beinen|auf der hoehe)\b/;
+const PC_NOT_YET = /\b(nicht|nie|noch|fast|beinahe|kaum|halb\w*|bald|langsam|relativ|einigermassen|so gut wie|wenn|falls|sobald|ob|bis|erst|trotz|hoffe|hoffentlich|glaube|denke|vielleicht|will|moechte|werden?|wuensch\w*|wann|schnell\w*|muss|soll|waere)\b|\b(?!100\b)\d+ ?(%|prozent)/;
+const PC_ILL = "husten|huste|schnupfen|fieber|halsschmerzen|kopfschmerzen|gliederschmerzen|schlapp|schwach|muede|platt|matt|angeschlagen";
+
+function pcWellAgain(s) {
+  const open = openSickness();
+  if (!open) return null;
+  const ill = new RegExp(`\\b(${PC_ILL})\\b`), text = s.norm.replace(new RegExp(`\\b(${PC_ILL}) (und|oder) (?=((der|die|das|auch|mein) )?(${PC_ILL})\\b)`, "g"), "$1 ");      // "Fieber und Husten sind weg" gehoert zusammen
+  const parts = text.split(/\s*[,.;:]\s+|\s+(?:und|aber|doch|jedoch|sondern)\s+/).filter(Boolean), i = parts.findIndex(p => PC_GONE.test(p) || PC_WELL.test(p));
+  if (!s.question && /\b(arzt|aerztin|doktor)\b/.test(text) && /\b(darf|sagt|meint)\b/.test(text))      // "Der Arzt sagt, ich darf wieder"
+    return /\b(darf|kann)\b[^,]*\bwieder\b/.test(text) && !/\b(nicht|noch|erst|wenn|falls|sobald|ab|bis|frueh\w*|naechste\w*)\b/.test(text) && !ill.test(text) ? { change: pcHealthyChange() }
+      : pcAnswer(["Dann gilt, was der Arzt sagt.", `Du bleibst krank gemeldet (seit ${pcDayShort(open.from)}).`], ["Wann darf ich wieder trainieren?"]);
+  const since = `seit ${pcDayShort(open.from)}, Tag ${daysBetweenIso(open.from, isoToday()) + 1}`;
+  if (i < 0) return /\bueber den berg\b|\bweg der besserung\b|^(es )?(wird|geht) (mir )?(\w+ )?besser$/.test(text) && !s.question ? pcAnswer(["Gut, es wird besser.", "Warte noch, bis der Husten ganz weg ist und du dich einen ganzen Tag gut fühlst.", `Du bleibst krank gemeldet (${since}).`], ["Wann darf ich wieder trainieren?"]) : null;
+  const p = parts[i], gone = PC_GONE.test(p), re = gone ? PC_GONE : PC_WELL, me = /\b(ich|bin|mich|mir|fuehle?)\b/.test(p);
+  if (PC_QSTART.test(p) || (/\?\s*$/.test(s.raw) && i === parts.length - 1)) return null;      // "Bin ich wieder gesund?"
+  if (!me && (pcKinds(p).length || PC_OTHER_NAME.test(p) || PC_AREAS.some(([, x]) => x.test(p)) || /\b(er|sie|training|sport|plan|kalender|haken|eingab\w*|notiz\w*|seite|website|app|daten|termine?)\b/.test(p))) return null;      // "Mein Knie ist wieder fit", "Im Plan ist alles weg"
+  const later = pcDates(p, isoToday(), { back: /\bseit\b/.test(p) }).dates.some(d => d > isoToday()), unsure = PC_NOT_YET.test(p) || /\b(hoffe|hoffentlich)\b/.test(text);
+  const still = ill.test(p.slice(re.exec(p).index).replace(re, "")) || parts.some((x, j) => j !== i && ill.test(x) && !/\b(kein\w*|weg|vorbei|ueberstanden|gestern|vorgestern|hatte|war|letzte\w*|nicht mehr|ohne)\b/.test(x));
+  if (!later && !unsure && !still) return { change: pcHealthyChange() };
+  if (gone && !(later && !unsure)) return pcAnswer(["Dann warte noch: Training erst wieder, wenn du dich einen ganzen Tag gut fühlst.", `Du bleibst krank gemeldet (${since}).`], ["Wann darf ich wieder trainieren?"]);      // "Morgen alles weg" meint das Training
+  if (!gone && later && !unsure && !still) return pcAnswer(["Gut! Melde dich dann gesund, wenn es wirklich so ist.", `Bis dahin bleibst du krank gemeldet (${since}).`], ["Ich bin wieder gesund"]);
+  return null;
 }
 
 /* ---------- Schmerzen und Beschwerden ---------- */
@@ -904,6 +932,8 @@ function pcStatement(s) {
   const planish = s.dates.length && s.kinds.length && PC_NEG.test(s.t) && !illNow;      // "bin krank, morgen kein Lauf" ist eine Krankmeldung
   const tooth = pcAlarm(s.t) || (!planish && !PC_FREE.test(s.t) && pcTooth(s));
   if (tooth) return tooth;
+  const again = pcWellAgain(s);
+  if (again) return again;
   const health = !planish && pcHealth(s);
   if (health) return health;
   const pain = !planish && pcPain(s);
