@@ -43,6 +43,7 @@ Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Dir
 | Je Tab | `js/heute.js`, `woche.js`, `kraft.js`, `nutrition.js`, `werte.js`, `coach.js`, `plan-ui.js`, `anfragen.js`, `logins.js` |
 | Planer | `sync/planner.py`, `sync/planner_allrounder.py`, Regeln in `docs/TRAININGSREGELN.md` |
 | Was ist dran, was ist erledigt (Sync, Garmin, Telegram) | `sync/plan_match.py` |
+| Wann laufen Abgleich und Telegram | `sync/uhr.py`, `.github/workflows/uhr.yml` |
 
 ## Regeln beim Ändern
 
@@ -60,6 +61,18 @@ Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Dir
 - Wer diesen Eintrag außerhalb der Seite neu setzt, löscht `__plan.agreedRuns[Montag]`. Sonst holt „Zurück zum vereinbarten Plan“ die alte Fassung zurück.
 - Eingaben mit einem Skript ändern: vorher `git pull`, nachher sofort committen und den Sync starten. Die Seite führt beides zusammen.
 - Eine ältere `overrides`-Datei aus git zurückholen: neu verschlüsseln (neue Kennung `iv`), dann hält sie jede offene Seite für neu.
+
+## Die Uhr
+
+GitHub startet Zeitpläne (`schedule`) hier nur alle 3 bis 8 Stunden. Deshalb gibt es `.github/workflows/uhr.yml` mit `sync/uhr.py`: Jeder Lauf startet den Abgleich, wenn etwas fällig ist (der verschickt auch die Telegram-Nachrichten), wartet bis zum nächsten Termin und startet dann seinen Nachfolger. Das Warten übernimmt die Wartezeit einer Umgebung, dabei ist kein Rechner belegt.
+
+- Telegram kommt so meist in den ersten 5 Minuten nach der eingestellten Zeit. Tagsüber (6 bis 22 Uhr) wird etwa stündlich abgeglichen, auch ohne offene Seite.
+- Steht die Uhr, stellt ihr eigener Zeitplan sie nach ein paar Stunden neu. Von Hand: `gh workflow run uhr.yml`. Eine zweite Uhr beendet sich selbst.
+- Die vier Umgebungen müssen eine Wartezeit haben, sonst bleibt die Uhr mit einer Fehlermeldung stehen. Neu anlegen:
+
+```bash
+for m in 5 15 30 60; do gh api -X PUT "repos/willisport/willisport.github.io/environments/warte-$m" -F wait_timer=$m; done
+```
 
 ## Veröffentlichen
 

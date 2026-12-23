@@ -1,0 +1,71 @@
+name: Uhr
+
+# Startet Abgleich und Telegram puenktlich. Warum und wie: sync/uhr.py und docs/AUFBAU.md ("Die Uhr").
+on:
+  workflow_dispatch:
+    inputs:
+      vorher:
+        description: "Nummer des Laufs davor (traegt die Uhr selbst ein, sonst leer lassen)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "11,41 * * * *"      # nur das Sicherheitsnetz: stellt die Uhr neu, falls sie stehen geblieben ist
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write      # Abgleich starten
+    outputs:
+      minuten: ${{ steps.uhr.outputs.minuten }}      # leer = es geht schon eine andere Uhr
+      seit: ${{ steps.uhr.outputs.seit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhaengigkeiten installieren
+        run: pip install --quiet --disable-pip-version-check requests cryptography
+
+      - name: Was ist faellig, wie lange warten?
+        id: uhr
+        working-directory: sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          VORHER: ${{ inputs.vorher }}
+        run: python uhr.py
+
+  weiter:
+    needs: tick
+    if: needs.tick.outputs.minuten != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write      # Nachfolger starten
+    environment:
+      name: warte-${{ needs.tick.outputs.minuten }}      # hier wartet der Lauf, ohne einen Rechner zu belegen
+      deployment: false
+    steps:
+      - name: Nachfolger starten
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MINUTEN: ${{ needs.tick.outputs.minuten }}
+          SEIT: ${{ needs.tick.outputs.seit }}
+        run: |
+          # Fehlt die Wartezeit der Umgebung, wuerde die Uhr ohne Pause im Kreis laufen. Dann lieber stehen bleiben.
+          if [ $(( $(date +%s) - SEIT )) -lt $(( MINUTEN * 60 - 90 )) ]; then
+            echo "::error::Die Umgebung warte-$MINUTEN hat keine Wartezeit (docs/AUFBAU.md, 'Die Uhr')."
+            exit 1
+          fi
+          for i in 1 2 3 4 5 6; do
+            gh workflow run uhr.yml --repo "$GITHUB_REPOSITORY" --ref main -f vorher="$GITHUB_RUN_ID" && exit 0
+            sleep $(( i * 20 ))
+          done
+          exit 1
