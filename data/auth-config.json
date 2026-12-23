@@ -3,47 +3,16 @@
     "iterations": 210000,
     "hash": "SHA-256"
   },
-  "owner": {
-    "salt": "i4E3Lmlh80o8+9sSidCWrg==",
-    "iv": "la22bAkZ+vUKQDAL",
-    "wrappedKey": "6v2fsh+oplr4CF0k49swBsJnNCjrkaeT2GQPqPh5ANNJDhefop1XA3ft1lEjhC/p"
-  },
-  "viewer": {
-    "salt": "hEs6VLwDTY8klkfodb8L4g==",
-    "iv": "vZJxcD78NRr/fg3S",
-    "wrappedKey": "B1ygv9YWyNEUfP/tL+L8ntz0WuHrQcGAcghhAKk77p/cgQnOBEqp1r0CGjTJumcT"
-  },
+  "keyId": "83030a14e5a70ee0",
   "users": {
     "willi": {
-      "salt": "kHvw/BG3DmdqqMC0s5MRmg==",
-      "iv": "EkVDIBFXOPQ7TT0z",
-      "wrappedKey": "0KUk+iytGgu3PQbfuEOSZIfHS8btQ1mJA80MUIIm6TjGVGvsKyNhm68OV4csLkVY",
-      "role": "owner"
-    },
-    "test": {
-      "salt": "73EwBYO+S71bwNa0oDXVBQ==",
-      "iv": "EdIU+cIyTR8eZgJs",
-      "wrappedKey": "0XaOavB1nhD7XaWgykD93ApnJVSYS+km0+eIKOGt+qxmHQDCgrVrFOH2gox+en88",
-      "role": "viewer",
-      "sessionVersion": 2
-    },
-    "boss": {
-      "salt": "dfwUfkcXEgHAxgcoh/i1yg==",
-      "iv": "DjLLsnrqgd3QCsNT",
-      "wrappedKey": "5aVX69EX/gZ/37EnFUY56Nt1BAF6vj4US5sTdxr68AYK9J67NPYZV0EuDvwFklzD",
-      "role": "viewer"
-    },
-    "maxim": {
-      "salt": "o3o8B2zi0nqt4stbC8qROQ==",
-      "iv": "XYVNpBQgRToFTdHd",
-      "wrappedKey": "x/UnD7QhFkYBSo4bv1ecyCSZ8zm84GHtwY0NfiXphlv50K7Lm1WghPex6w74r7iG",
-      "role": "viewer"
-    },
-    "test2": {
-      "salt": "4NSQqevNAjyrdDbh9Yj1Vg==",
-      "iv": "tEW2DJfU+W0WzZ4D",
-      "wrappedKey": "eP8tnd4a70PEMo4qZzST/BPkxi5381xDR9SLiN+dj6Sb1606AcXJadcy53BBNnrk",
-      "role": "viewer"
+      "v": 2,
+      "pub": "7d704d7be6d9261bc1953e442b04bc0c6fca0b0664668048ee31af1b51b3796a",
+      "epk": "0bd7e1e07c584612b351545d26efe69d5111baf5bb5bdf313df36f0dcc82d03d",
+      "iv": "+5gXhmHp3LDKUZuC",
+      "wrappedKey": "enrPufXQsUz9gpkM+jqntIckZDRv+wu1fsJF9k2VovYfd2qEHLKP+SHsqoFKlmzq",
+      "role": "owner",
+      "sessionVersion": 1798025120
     }
   }
 }
