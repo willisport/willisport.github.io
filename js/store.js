@@ -2,7 +2,7 @@
    Sicheres Speichern aller eigenen Eingaben ("Overrides": Haken, Notizen, Plan-Eingaben ...).
 
    Jede Aenderung wird SOFORT auf dem Geraet abgelegt und dann im Hintergrund auf den Server gebracht.
-   Der Weg zum Server dauert (Worker -> GitHub-Workflow -> Commit) meist 20-40 Sekunden. Damit in dieser Zeit,
+   Der Weg zum Server dauert (Worker -> GitHub-Workflow -> Commit) meist 15-25 Sekunden. Damit in dieser Zeit,
    ohne Netz oder beim Schliessen der App nichts verloren geht, gilt:
 
    1. "local" (CACHED_OVERRIDES) ist der Stand auf der Seite, "base" der zuletzt gesehene Serverstand.
@@ -17,20 +17,25 @@ const OVERRIDES_KEY = "basisOverrides_v2";
 const STORE_KEY = "willi_store_v1";
 const STORE_FILE = "data/overrides.enc.json";
 const STORE_RESEND_MS = 150000;        // so lange warten, bis ein gesendeter, aber nie angekommener Stand nochmal gesendet wird
+const storePatience = () => (STORE.sure ? STORE_RESEND_MS : 330000);      // die Antwort kann 5 Minuten alt sein: so lange nicht doppelt senden
 const STORE_HIST_MAX = 48;
+// So viele gesendete Staende merkt sich die Seite. Bei schnellem Antippen sind viele zugleich unterwegs. Kommt einer an, den sie nicht mehr
+// kennt, taucht wieder auf, was danach zurueckgenommen wurde. Jeder ist eine volle Kopie (etwa 40 KB, localStorage fasst 5 MB).
+const STORE_POSTED_MAX = 20;
 const STORE_SEND_MS = 30000;           // haengt das Absenden laenger, gilt es als gescheitert
+const STORE_SETTLE_MS = 120000;        // so lange nach einem neueren Stand ist ein aelterer nur eine verspaetete Antwort (storeReadServer)
 
 let CACHED_OVERRIDES = null;
 let PLAN_LOCAL_CHANGE_AT = 0;          // letzte Aenderung der Plan-Eingaben (__plan) auf DIESER Seite
 
 const STORE = {
-  iv: null, base: null, hist: [],      // zuletzt gesehener Serverstand (iv = Kennung der Datei)
+  iv: null, base: null, hist: [], at: 0,      // zuletzt gesehener Serverstand (iv = Kennung der Datei, at = seit wann er hier bekannt ist)
   old: [],                             // Kennungen frueher gesehener Serverstaende (nur um veraltete Antworten zu erkennen)
   posted: [],                          // gesendet, aber noch nicht wiedergelesen: [{iv, id, onIv, at, snap}] (neueste zuletzt)
   needPlan: false,                     // Plan-Eingaben geaendert: nach dem Speichern muss der Planer neu rechnen
   state: "saved",                      // saved | pending | saving | offline | error
   error: "",
-  timer: null, running: false, again: false, fails: 0, sends: 0, waiters: [],
+  timer: null, running: false, again: false, fails: 0, sends: 0, waiters: [], sure: true,
 };
 
 function storeHosted() {
@@ -81,13 +86,12 @@ function storePersistLocal() {
 }
 function storePersistMeta() {
   if (TAB_SEEN.failed && !storePersistLocal()) return;     // Speicher voll: lieber das alte Paar behalten als zwei Staende mischen
-  const meta = { v: 1, iv: STORE.iv, base: STORE.base, hist: STORE.hist, old: STORE.old, posted: STORE.posted, needPlan: STORE.needPlan };
-  let raw = JSON.stringify(meta);
-  try { localStorage.setItem(STORE_KEY, raw); } catch {
-    raw = JSON.stringify({ ...meta, posted: STORE.posted.slice(-1) });
-    try { localStorage.removeItem(STORE_KEY); localStorage.setItem(STORE_KEY, raw); } catch { raw = null; }   // passt nicht: beim naechsten Start gilt der Serverstand
+  const meta = { v: 1, iv: STORE.iv, base: STORE.base, hist: STORE.hist, old: STORE.old, at: STORE.at, needPlan: STORE.needPlan };
+  for (const n of [STORE_POSTED_MAX, 6, 1]) {              // wird der Platz knapp, nur die neuesten gesendeten Staende
+    const raw = JSON.stringify({ ...meta, posted: STORE.posted.slice(-n) });
+    try { localStorage.setItem(STORE_KEY, raw); TAB_SEEN.meta = raw; return; } catch { try { localStorage.removeItem(STORE_KEY); } catch { /* gesperrt */ } }
   }
-  TAB_SEEN.meta = raw;
+  TAB_SEEN.meta = null;                                    // passt nicht: beim naechsten Start gilt der Serverstand
 }
 
 /** Hat ein zweiter Tab dieses Geraets inzwischen etwas abgelegt? Dann erst uebernehmen (samt seinem Serverstand), sonst wuerde
@@ -114,6 +118,7 @@ function storeUseMeta(meta) {
   STORE.base = meta.base;
   STORE.hist = Array.isArray(meta.hist) ? meta.hist : [];
   STORE.old = Array.isArray(meta.old) ? meta.old : [];
+  STORE.at = meta.at || 0;
   STORE.posted = Array.isArray(meta.posted) ? meta.posted.filter(p => p && p.iv && p.snap) : [];
   STORE.needPlan = !!meta.needPlan;
 }
@@ -148,14 +153,17 @@ function storeStatus() {
 
 /* ---------- Serverstand uebernehmen und zusammenfuehren ---------- */
 
-/** Serverdatei (file = {iv, ciphertext}, S = Inhalt) einarbeiten. authoritative = direkt von der GitHub-API gelesen.
+/** Serverdatei (file = {iv, ciphertext}, S = Inhalt) einarbeiten. authoritative = sicher der neueste Stand (fetchNewest: sure).
     Rueckgabe: "same" | "stale" (sicher aelter) | "unsure" (baut nicht auf dem bekannten Stand auf) | "merged"; meldet ueber STORE.changedUi, ob sich der Stand auf der Seite geaendert hat. */
 function storeAdopt(file, S, authoritative) {
   if (storeTakeTab()) STORE.changedUi = true;
   const rev = (S && S.__rev) || {};
   const hist = Array.isArray(rev.hist) ? rev.hist : [];
   if (file.iv === STORE.iv) return "same";
-  if (!authoritative && STORE.iv && !hist.includes(STORE.iv)) return STORE.hist.includes(file.iv) || STORE.old.includes(file.iv) ? "stale" : "unsure";
+  if (!authoritative && STORE.iv && !hist.includes(STORE.iv)) {
+    // indexOf > 0: die Kennung steckt schon in der Vorgeschichte (die iv fehlt dort, wenn dazwischen ein Werkzeug geschrieben hat)
+    return STORE.hist.includes(file.iv) || STORE.old.includes(file.iv) || STORE.hist.indexOf(rev.id) > 0 ? "stale" : "unsure";
+  }
   const server = fxClone(storeStrip(S));
   const local = storeStrip(loadOverrides());
   // Enthaelt der Serverstand schon etwas von mir Gesendetes? Dann ist genau dieser Schnappschuss der gemeinsame Ausgangspunkt.
@@ -176,6 +184,7 @@ function storeAdopt(file, S, authoritative) {
   if (hit >= 0) STORE.posted = STORE.posted.slice(hit + 1);
   if (STORE.iv) STORE.old = [STORE.iv, ...STORE.old.filter(iv => iv !== STORE.iv && iv !== file.iv)].slice(0, STORE_HIST_MAX);
   STORE.iv = file.iv;
+  STORE.at = Date.now();
   STORE.hist = [rev.id, ...hist].filter(Boolean).slice(0, STORE_HIST_MAX);      // rev.id: ein Werkzeug kann die Datei mit neuer iv, aber altem __rev geschrieben haben
   STORE.base = server;
   if (!fxDeepEqual(merged, local)) {
@@ -188,21 +197,28 @@ function storeAdopt(file, S, authoritative) {
 }
 
 async function storeReadServer() {
-  const file = await fetchFreshFile(STORE_FILE);
+  // Kommt die Seite waehrend des Lesens selbst weiter (zweiter Tab; Start und erstes Speichern gleichzeitig), kann die Antwort schon
+  // ueberholt sein: dann gilt sie nicht als sicher neuester Stand.
+  const before = STORE.iv, passed = (f) => STORE.hist.includes(f.iv) || STORE.old.includes(f.iv);
+  const adopt = (f, data) => { if (storeTakeTab()) STORE.changedUi = true; return storeAdopt(f, data, STORE.iv === before); };
+  const { file, sure } = await fetchNewest(STORE_FILE, 0);      // 0 = immer neu fragen: mit einer nur 15 s alten Antwort gingen bei zwei Tabs selten Eingaben verloren
   const S = await decryptDataFile(CURRENT_DEK, file);
-  let res = storeAdopt(file, S, false);
-  if (res === "stale" || res === "unsure") {              // alter Zwischenspeicher oder von aussen geschrieben/wiederhergestellt? Die API weiss es genau.
-    let f2, S2;
-    try {
-      f2 = await fetchFileViaGithubApi(STORE_FILE);
-      S2 = await decryptDataFile(CURRENT_DEK, f2);
-    } catch (err) {
-      if (STORE.posted.length) throw err;                 // mitten im Speichern nichts raten: gleich nochmal versuchen
-      return res === "unsure" ? storeAdopt(file, S, true) : res;      // Unbekanntes gilt als neu, bekannt Aelteres nicht
-    }
-    res = storeAdopt(f2, S2, true);
+  STORE.sure = sure;
+  const res = storeAdopt(file, S, false);
+  if (res !== "stale" && res !== "unsure") return res;    // sonst: alter Zwischenspeicher oder von aussen geschrieben/wiederhergestellt? Eine zweite Quelle fragen.
+  let f2, S2;
+  try {
+    f2 = await fetchFileViaGithubApi(STORE_FILE);
+    S2 = await decryptDataFile(CURRENT_DEK, f2);
+  } catch (err) {
+    if (res === "stale") return res;                      // nur eine alte Kopie: nichts Neues zu erfahren
+    if (STORE.posted.length && !sure) throw err;          // Unbekanntes mitten im Speichern: nicht raten, gleich nochmal versuchen
+    return adopt(file, S);                                // sonst gilt Unbekanntes als neu
   }
-  return res;
+  STORE.sure = true;
+  // Von Hand zurueckgesetzt wurde die Datei nur, wenn beide Quellen denselben aelteren Stand nennen und der neuere nicht erst seit eben bekannt ist.
+  if (passed(f2) && (f2.iv !== file.iv || Math.abs(Date.now() - STORE.at) < STORE_SETTLE_MS)) return res === "unsure" ? adopt(file, S) : res;
+  return adopt(f2, S2);
 }
 
 /** Hat sich durch Aenderungen von aussen etwas auf der Seite geaendert: neu zeichnen, sobald nicht gerade getippt wird. */
@@ -223,10 +239,11 @@ async function storeSend({ keepalive = false } = {}) {
   const encrypted = await encryptJson(CURRENT_DEK, { ...snap, __rev: { v: 1, id, at: new Date().toISOString(), hist, on } });
   // Schon vor dem Absenden merken: kommt die Antwort nicht mehr an (App geschlossen), wird der Stand trotzdem wiedererkannt.
   const entry = { iv: encrypted.iv, id, onIv: STORE.iv, at: Date.now(), snap };
-  STORE.posted = [...STORE.posted, entry].slice(-6);
+  STORE.posted = [...STORE.posted, entry].slice(-STORE_POSTED_MAX);
   STORE.sends++;
   storePersistMeta();
-  const mark = (failed) => {                              // ueber die Kennung suchen: ein zweiter Tab kann die Liste inzwischen neu eingelesen haben
+  const mark = (failed) => {
+    if (storeTakeTab()) STORE.changedUi = true;           // ein zweiter Tab kann inzwischen weiter sein: seinen Stand nicht mit diesem ueberschreiben
     STORE.posted = failed ? STORE.posted.map(p => (p.iv === entry.iv ? { ...p, failed } : p)) : STORE.posted.filter(p => p.iv !== entry.iv);
     storePersistMeta();
   };
@@ -281,10 +298,10 @@ async function storeRun() {
       const age = last ? Math.abs(Date.now() - last.at) : Infinity;   // abs: die Uhr des Geraets kann verstellt worden sein
       const sameAsLast = !!last && fxDeepEqual(last.snap, storeStrip(CACHED_OVERRIDES));
       const overtaken = !!last && last.onIv !== STORE.iv;            // inzwischen hat jemand anderes gespeichert -> mein Stand wird abgelehnt
-      if (!sameAsLast || overtaken || last.failed || age > STORE_RESEND_MS) {
+      if (!sameAsLast || overtaken || last.failed || age > storePatience()) {
         storeSetState("saving");
         await storeSend();
-        next = 12000;
+        next = 16000;                                                // der Lauf braucht etwa 15 s
       } else {
         next = age < 60000 ? 6000 : 15000;                           // gesendet, auf die Bestaetigung warten
       }
@@ -359,6 +376,7 @@ async function initOverridesFromServer() {
       const file = await fetchFreshFile(STORE_FILE);
       const S = await decryptDataFile(CURRENT_DEK, file);
       STORE.iv = file.iv;
+      STORE.at = Date.now();
       STORE.hist = [(S.__rev || {}).id, ...((S.__rev || {}).hist || [])].filter(Boolean).slice(0, STORE_HIST_MAX);
       STORE.base = fxClone(storeStrip(S));
       STORE.posted = [];
@@ -416,7 +434,7 @@ function storeSendOnHide() {
   if (storeTakeTab()) STORE.changedUi = true;
   if (!storeOpen()) return;
   const last = STORE.posted[STORE.posted.length - 1];
-  if (last && !last.failed && fxDeepEqual(last.snap, storeStrip(CACHED_OVERRIDES)) && Math.abs(Date.now() - last.at) < STORE_RESEND_MS) return;
+  if (last && !last.failed && fxDeepEqual(last.snap, storeStrip(CACHED_OVERRIDES)) && Math.abs(Date.now() - last.at) < storePatience()) return;
   storeSend({ keepalive: true }).catch(() => { /* steht auf dem Geraet, wird nachgeholt */ });
 }
 document.addEventListener("visibilitychange", () => {

@@ -16,6 +16,14 @@ data/plan.enc.json
 - **Messwerte und Plan** schreibt nur der Sync. Die Seite ändert diese Dateien nie.
 - Alle Daten sind verschlüsselt. Das Repo ist öffentlich: nichts Persönliches in Code, Tests, Kommentare oder Commits.
 
+## So kommt der neueste Stand auf die Seite
+
+Datendateien liest die Seite nur über `fetchFreshFile(...)` (`js/boot.js`). Direkt von `raw.githubusercontent.com/…/main/…` kommt bis zu 5 Minuten lang die alte Datei, auch mit `?cb=`. Darum fragt die Seite erst die GitHub-API nach dem letzten Commit und holt die Datei unter dessen Kennung.
+
+- Die API erlaubt 60 Fragen pro Stunde und Internet-Anschluss. Die letzten 25 sind für Speichern, Sync und Logins reserviert.
+- Ist sie aufgebraucht oder nicht erreichbar, gilt wieder `main`. „Speichert …“ steht dann bis zu 5 Minuten da. Verloren geht nichts.
+- Übliche Zeiten: Gespeichertes ist nach etwa 15 Sekunden bestätigt, ein Sync nach etwa 30 bis 60.
+
 ## Wo was steht
 
 | Aufgabe | Datei |

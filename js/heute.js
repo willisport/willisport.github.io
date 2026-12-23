@@ -66,7 +66,7 @@ function untilText(min) {
 function nextCardHtml(day) {
   const n = nextUp(day), r = n.row;
   if (n.kind === "sick") return "";
-  let ic = "check", title = "", sub = "", side = n.until != null && n.kind !== "current" ? `<span class="next-until" data-until="${n.until}">${untilText(n.until)}</span>` : "", actions = "", head = "Als Nächstes";
+  let ic = "check", title = "", sub = "", side = n.until != null && n.kind !== "current" ? `<span class="next-until" data-until="${n.until}">${untilText(n.until)}</span>` : "", actions = "", head = "Als Nächstes", warn = false;
   if (r && r.kind === "unit") {
     const u = r.unit, info = unitTimeInfo(u), key = escapeHtml(unitKey(u)), attrs = `data-date="${day.date}" data-key="${key}"`;
     const km = unitKm(u), parts = [r.min === 0 ? "direkt nach dem Aufstehen" : info.time ? `${info.time} Uhr` : "Zeit ist egal", u.plannedDurationMin ? fmtMin(u.plannedDurationMin) : "", km && ["lauf", "rad"].includes(u.type) ? `${fmtNum(km)} km` : "", info.note, u.tag === "bonus" ? "optional" : ""];
@@ -81,6 +81,19 @@ function nextCardHtml(day) {
         <button type="button" class="btn-big" data-unit-act="move" ${attrs}>${canStart ? "Geht nicht" : "Geht heute nicht"}</button>
       </div>` : "";
     ic = unitIcon(u, 26);
+    const knee = ckGet(day.date).knee, run = u.type === "lauf";
+    if (knee >= 6 && (run || isLegStrength(u) || /Plyo|Sprung/.test(u.name))) {      // hier nicht zum Lauf auffordern, wenn der Coach davon abraet
+      warn = true;
+      head = `Knie ${knee} von 10`;
+      side = "";
+      ic = icon("warn", 26);
+      sub = `Geplant war: ${title}. Locker Rad geht, wenn es nicht weh tut.`;
+      title = run ? "Heute besser kein Lauf" : isLegStrength(u) ? "Heute besser keine Beine" : "Heute besser keine Sprünge";
+      actions = canEdit() ? `<div class="next-actions">
+        <button type="button" class="btn-big is-primary" data-unit-act="skip" ${attrs}>Heute weglassen</button>
+        <button type="button" class="btn-big" data-coach-do="Mein Knie tut weh">Länger schonen</button>
+      </div>` : "";
+    }
   } else if (n.kind === "depart") {
     const shift = agendaItemsFor(day.date).find(x => ["arbeit", "schule"].includes(x.kind) && x.start);
     title = `Losfahren um ${r.time}`;
@@ -105,7 +118,7 @@ function nextCardHtml(day) {
     ic = icon(missing ? "info" : did ? "check" : "rest", 26);
   }
   return `
-    <section class="card next-card k-${n.kind}${r && r.kind === "unit" ? ` t-${escapeHtml(r.unit.type || "x")}` : ""}" id="next-card" data-next="${escapeHtml(nextKeyOf(n))}">
+    <section class="card next-card k-${n.kind}${warn ? " is-warn" : r && r.kind === "unit" ? ` t-${escapeHtml(r.unit.type || "x")}` : ""}" id="next-card" data-next="${escapeHtml(nextKeyOf(n))}">
       <div class="next-head"><span>${head}</span>${side}</div>
       <div class="next-main"><span class="next-ic">${ic}</span><div><div class="next-title">${title}</div>${sub ? `<div class="next-sub">${sub}</div>` : ""}</div></div>
       ${actions}
@@ -373,6 +386,21 @@ function newsCardHtml() {
     </section>`;
 }
 
+/* ---------- Noch offen: neuer Schluessel (einmalig, verschwindet von selbst) ---------- */
+
+function keyTodoHtml() {
+  if (CURRENT_ROLE !== "owner" || !IS_HOSTED || (loadOverrides().__plan || {}).ownerKey) return "";
+  const entry = loginUser(ownerLoginName());
+  if (!entry || entry.v === 2) return "";
+  try { if (localStorage.getItem("willi_key_later") === isoToday()) return ""; } catch { return ""; }
+  return `
+    <section class="card" id="key-todo">
+      <div class="card-title-lg">Noch offen: neuer Schlüssel</div>
+      <p class="card-note">Gib dein Passwort ein und schick den Code an Claude. Das dauert 2 Minuten.</p>
+      <div class="sheet-actions is-row"><button type="button" class="btn-big is-primary" data-act="key-go">Jetzt machen</button><button type="button" class="btn-big" data-act="key-later">Heute nicht</button></div>
+    </section>`;
+}
+
 /* ---------- Zeichnen ---------- */
 
 function renderHeute(data) {
@@ -388,6 +416,7 @@ function renderHeute(data) {
     <div class="stack today-stack">
       ${resume || ""}
       ${newsCardHtml()}
+      ${keyTodoHtml()}
       ${sickCardHtml(day)}
       ${comebackCardHtml()}
       ${noticesHtml(data, day)}
@@ -427,6 +456,11 @@ document.addEventListener("click", async (e) => {
     try { localStorage.setItem("willi_news", NEWS.id); } catch { /* ignore */ }
     renderTab("heute");
     if (act === "design" && window.FX && window.FX.open) window.FX.open("design");
+  } else if (act === "key-later") {
+    try { localStorage.setItem("willi_key_later", isoToday()); } catch { /* ignore */ }
+    renderTab("heute");
+  } else if (act === "key-go") {
+    openKeyCard();
   } else if (act === "healthy") {
     const ill = ckGet(isoToday()).ill, still = ill && ILL_ITEMS.filter(([k]) => ill[k]).map(([, l]) => l);
     const text = still && still.length ? `Du hast heute noch „${still.join("“, „")}“ angegeben. Warte lieber, bis das weg ist. Zu früh anfangen kostet dich am Ende mehr Zeit.` : "Fieber weg, Husten weg, und du fühlst dich seit gestern gut? Dann ist heute noch Pause, und ab morgen geht es locker los.";

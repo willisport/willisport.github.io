@@ -155,6 +155,7 @@ document.addEventListener("click", (e) => {
   const { date, key, unitAct } = b.dataset;
   if (unitAct === "move") { openMoveSheet(date, key); return; }
   const u = findUnit(date, key), done = unitAct !== "open";
+  if (unitAct === "skip") { setUnitOverride(date, key, "skipped", { key: "einheit", title: "Fällt aus", text: u ? unitTitle(u) : "" }); return; }
   setUnitOverride(date, key, done ? "done" : "planned", { key: "einheit", title: done ? "Erledigt" : "Wieder offen", text: u ? unitTitle(u) : "" });
 });
 

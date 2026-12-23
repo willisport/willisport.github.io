@@ -221,6 +221,14 @@ function ownerLoginName() {
   return owners.length === 1 ? owners[0] : "";
 }
 
+/** Von "Heute" direkt zur Karte. Darueber laden noch die Anfragen, danach steht sie an einer anderen Stelle. */
+function openKeyCard() {
+  const show = () => { const el = document.getElementById("lg-key"); if (el) el.scrollIntoView({ block: "start" }); };
+  openTab("logins");
+  show();
+  const end = Date.now() + 4000, timer = setInterval(() => { if (LOGINS_UI.requests || Date.now() > end) { clearInterval(timer); show(); } }, 150);
+}
+
 function keyCardHtml() {
   const name = ownerLoginName(), entry = name ? loginUser(name) : null;
   const stored = ((loadOverrides().__plan || {}).ownerKey) || null;
@@ -233,7 +241,7 @@ function keyCardHtml() {
       <p class="lg-text">Dein Code:</p>
       <div class="lg-code" id="lg-owner-code">${escapeHtml(LOGINS_UI.ownerCode)}</div>
       <button type="button" class="btn-big lg-wide" id="lg-owner-copy">Code kopieren</button>
-      <p class="lg-hint">Gib ihn weiter, wenn der neue Schlüssel gemacht wird. Er zeigt, dass die Vorbereitung wirklich von dir ist.</p>
+      <p class="lg-hint">Schick ihn jetzt an Claude in den Chat. Er ist nicht geheim und zeigt nur, dass die Vorbereitung wirklich von dir ist.</p>
       ${loginMsgHtml("key")}`;
   }
   const at = stored && stored.at ? new Date(stored.at) : null;
@@ -347,9 +355,9 @@ async function callLoginWorker(action, extra) {
 
 /** Wartet, bis die Aenderung in data/auth-config.json angekommen ist (meist unter einer Minute). */
 async function waitForAuthConfig(isThere, maxMs = 180000) {
-  const end = Date.now() + maxMs;
-  while (Date.now() < end) {
-    await new Promise(r => setTimeout(r, 4000));
+  const began = Date.now(), end = began + maxMs;
+  for (let wait = 15000; Date.now() < end; wait = Date.now() - began < 60000 ? 6000 : 15000) {
+    await new Promise(r => setTimeout(r, wait));
     try {
       const auth = await fetchFreshFile("data/auth-config.json");
       if (isThere(auth.users || {})) { CURRENT_AUTH_CONFIG = auth; return true; }

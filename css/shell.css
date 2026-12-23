@@ -244,6 +244,7 @@ button.status-dot { padding: 0; border: 0; background: transparent; color: inher
 .next-card.t-kraft, .next-card.t-emom { --tc: var(--c-kraft); }
 .next-card.t-core { --tc: var(--c-core); }
 .next-card.k-done { --tc: var(--teal); }
+.next-card.is-warn { --tc: var(--amber); }
 .next-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .next-until { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .next-main { display: flex; align-items: center; gap: 14px; margin-top: 8px; }

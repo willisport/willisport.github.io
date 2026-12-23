@@ -52,7 +52,7 @@ function fxMergeByKey(field, b, l, s) {
   const ids = [...first.keys(), ...[...second.keys()].filter(k => !first.has(k))];
   const out = [];
   ids.forEach(id => {
-    const v = fxMerge3(bm.get(id), lm.get(id), sm.get(id));
+    const v = fxMerge3(bm.get(id), lm.get(id), sm.get(id), ["", "", ""]);      // ein Eintrag ist keine Sammlung (fxIsMap): er bleibt ganz oder geht ganz
     if (v !== undefined) out.push(v);
   });
   if (field === "date") out.sort((x, y) => String(x.date).localeCompare(String(y.date)));

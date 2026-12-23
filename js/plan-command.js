@@ -249,6 +249,7 @@ const PC_SYMPTOM = /\b(husten|huste|schnupfen|halsschmerzen|halsweh|halskratz\w*
 const PC_OTHERS = /\b(freundin|freund|frau|mann|mutter|mama|vater|papa|kind|sohn|tochter|kolleg\w*|chef\w*|bruder|schwester|oma|opa|hund|katze|trainer\w*|er|sie|kunde|mitschueler\w*)\b[^,]*\b(ist|hat|sind|wurde|war)\b/;
 
 const PC_OTHER_NAME = /\b(freundin|freund|frau|mutter|mama|vater|papa|kind|sohn|tochter|kolleg\w*|chef\w*|bruder|schwester|oma|opa|hund|katze|trainer\w*|alle)\b/;
+const PC_NOT_GONE = /\b(nicht|fast|kaum) (ganz |richtig )?(weg|vorbei|ueberstanden)\b/;      // "Das Fieber ist noch nicht weg"
 
 function pcHealth(s) {
   const t = s.t, well = /\b(gesund|fit|genesen|auskuriert)\b/.test(t), sick = PC_SICK.test(t), sym = PC_SYMPTOM.test(t), open = openSickness();
@@ -256,7 +257,8 @@ function pcHealth(s) {
   if (!well && !sick && !sym) {
     if (/\bmir (geht es|ist)\b[^,]*\b(nicht (so )?(gut|besser)|schlecht\w*|mies|elend|uebel)\b|\bliege flach\b|\bpositiv getestet\b|\bangeschlagen\b|\bunwohl\b|\bfuehle?\b[^,]*\bnicht (so |ganz |besonders |richtig |wirklich |mehr |sehr |gerade )*(gut|wohl|besser)\b|\bgekotzt\b/.test(t))
       return open ? pcAnswer([`Du bist schon krank gemeldet (seit ${pcDayShort(open.from)}). Ruh dich aus, gute Besserung!`]) : { unclear: { lines: ["Bist du krank? Ich habe noch nichts eingetragen."], chips: ["Ich bin krank", "Heute kein Training"] } };
-    if (/\b(mir geht es|alles)\b[^,]*\b(gut|besser|super|prima)\b/.test(t)) return open ? pcAnswer(["Schön! Du bist aber noch krank gemeldet.", "Sind Fieber und Husten weg?"], ["Ich bin wieder gesund", "Wann darf ich wieder trainieren?"]) : activeInjury() && PC_AREAS.some(([, re]) => re.test(t)) ? null : pcStillHurt() || pcAnswer(["Schön, dann läuft der Plan normal weiter."], ["Was steht heute an?"]);
+    const good = /\bfuehle? mich\b[^,]*\b(gut|besser|super|prima|topfit)\b/.test(t) && !/\b(nicht|kaum|nie|kein\w*|wenn|falls|sobald)\b/.test(t) && !s.kinds.length && !s.dates.some(d => d > isoToday());
+    if (good || /\b(mir geht es|alles)\b[^,]*\b(gut|besser|super|prima)\b/.test(t)) return open ? pcAnswer(["Schön! Du bist aber noch krank gemeldet.", "Sind Fieber und Husten weg?"], ["Ich bin wieder gesund", "Wann darf ich wieder trainieren?"]) : activeInjury() && PC_AREAS.some(([, re]) => re.test(t)) ? null : pcStillHurt() || pcAnswer(["Schön, dann läuft der Plan normal weiter."], ["Was steht heute an?"]);
     return null;
   }
   if (well && !sick && !sym && !open) return /\b(nicht|kaum|nie)\b/.test(t)
@@ -280,11 +282,17 @@ function pcHealth(s) {
   if (open) {
     if (over && !almost && !later && !(sym && still) && !/\b(gesund|fit|weg|vorbei)\b.*\baber\b/.test(t)) return { change: pcHealthyChange() };
     if (/\bnicht krank\b/.test(t)) return pcAnswer([`Du bist noch krank gemeldet (${since}).`, "Bist du wieder gesund?"], ["Ich bin wieder gesund"]);
-    if (/\b(weg|vorbei|kein|keine|keinen)\b/.test(t) && !sick === false && /\bfieber\b/.test(t)) return pcAnswer(["Gut, dass das Fieber weg ist.", "Warte noch, bis auch der Husten weg ist und du dich einen ganzen Tag gut fühlst.", `Du bleibst krank gemeldet (${since}).`], ["Wann darf ich wieder trainieren?", "Ich bin wieder gesund"]);
-    return pcAnswer([`Verstanden, du bleibst krank gemeldet (${since}).`, "Es ändert sich nichts, das Training pausiert weiter. Gute Besserung!"], ["Wann darf ich wieder trainieren?", ...(!notWell && (well || /\b(weg|vorbei|kein\w*)\b/.test(t)) ? ["Ich bin wieder gesund"] : [])]);
+    const cough = /\b(husten|huste)\b/.test(t), not = /\b(nicht (?!mehr\b)|nie|geht (einfach )?nicht|wenn|falls|sobald|bis|erst)\b/.test(t) || /\baber\b/.test(t);
+    if (cough && !not && (/\bhuste nicht mehr\b(?! (so|ganz|richtig|viel|stark))|\bkein\w* husten\b/.test(t) || /\bhusten\b.*\b(weg|vorbei|ueberstanden)\b/.test(t)) && !/\b(fast|noch|kaum)\b/.test(t))
+      return pcAnswer([...(/\bfieber\b/.test(t) ? ["Gut, dass Fieber und Husten weg sind.", "Fühlst du dich auch seit einem ganzen Tag gut? Dann melde dich gesund."] : ["Gut, dass der Husten weg ist.", "Auch kein Fieber, und seit einem ganzen Tag fit? Dann melde dich gesund."]), `Bis dahin bleibst du krank gemeldet (${since}).`], ["Ich bin wieder gesund", "Wann darf ich wieder trainieren?"]);
+    if (cough && !not && /\b(besser|weniger|kaum|fast weg|laesst nach|nicht mehr (so|ganz|richtig|viel|stark))\b/.test(t))
+      return pcAnswer(["Gut, es wird besser.", "Warte noch, bis der Husten ganz weg ist und du dich einen ganzen Tag gut fühlst.", `Du bleibst krank gemeldet (${since}).`], ["Wann darf ich wieder trainieren?"]);
+    if (/\b(weg|vorbei|kein|keine|keinen)\b/.test(t) && /\bfieber\b/.test(t) && !PC_NOT_GONE.test(t)) return pcAnswer(["Gut, dass das Fieber weg ist.", "Warte noch, bis auch der Husten weg ist und du dich einen ganzen Tag gut fühlst.", `Du bleibst krank gemeldet (${since}).`], ["Wann darf ich wieder trainieren?", "Ich bin wieder gesund"]);
+    return pcAnswer([`Verstanden, du bleibst krank gemeldet (${since}).`, "Es ändert sich nichts, das Training pausiert weiter. Gute Besserung!"], ["Wann darf ich wieder trainieren?", ...(!notWell && !PC_NOT_GONE.test(t) && (well || /\b(weg|vorbei|kein\w*)\b/.test(t)) ? ["Ich bin wieder gesund"] : [])]);
   }
   if (/\b(weg|vorbei|ueberstanden|fieberfrei|nicht mehr krank|kein\w* (fieber|husten) mehr)\b/.test(t) && /\b(noch|aber)\b.*\b(schlapp|schwach|platt|matt|muede|kaputt)\b/.test(t))
     return pcAnswer(["Dann warte noch: Training erst wieder, wenn du dich einen ganzen Tag gut fühlst.", "Du bist nicht krank gemeldet."], ["Ich bin krank"]);
+  if ((sym || /\bfieber\b/.test(t)) && PC_NOT_GONE.test(t)) return pcAnswer(["Mit Fieber oder Husten aus der Brust: kein Training. Nur Schnupfen: locker ist in Ordnung.", "Du bist nicht krank gemeldet."], ["Ich bin krank"]);
   if (/\b(nicht|kein|keine|keinen|nie) ((so |richtig |wirklich |mehr |echt |ganz |sehr )*)(krank|fieber|erkaeltet|erkaeltung|grippe|infekt|husten|schnupfen)\b/.test(t) || over || (/\b(weg|vorbei|ueberstanden)\b/.test(t)))
     return sym && still && /\b(noch|aber)\b.*\b(husten|huste|schnupfen|halsschmerzen|nase)\b/.test(t) && !/\bkein\w* (husten|schnupfen|halsschmerzen)\b/.test(t) ? pcAnswer(["Mit Husten aus der Brust: kein Training. Nur Schnupfen: locker ist in Ordnung.", "Du bist nicht krank gemeldet."], ["Ich bin krank"]) : pcAnswer(["Alles gut: Du bist nicht krank gemeldet, der Plan läuft normal."], ["Was steht heute an?"]);
   if (later) return pcAnswer(["Krank melden geht nur für heute oder früher.", "Sag Bescheid, sobald es so weit ist."], []);
@@ -752,6 +760,7 @@ function pcKm(s, km) {
   }
   if (!date) return pcAnswer(["Kilometer stelle ich nicht einzeln um. Der Plan steigert sich von selbst."], ["Nächster langer Lauf", "Wie viel laufe ich diese Woche?"]);
   const u = dayFor(date).units.find(x => x.type === "lauf" && x.status !== "skipped"), plan = u ? unitKm(u) : null;
+  if (openSickness() && (!u || isSickOn(date))) return pcAnswer([date === isoToday() ? "Heute nicht, du bist krank gemeldet." : "Erst, wenn du wieder gesund bist.", "Laufen geht wieder ohne Fieber, ohne Husten aus der Brust und wenn du dich einen ganzen Tag gut fühlst."], ["Wann darf ich wieder trainieren?"]);
   if (!u) return pcHold(s, `${pcDay(date)} ist kein Lauf geplant.`);
   if (plan == null) return pcAnswer([`${pcDay(date)}: ${unitTitle(u)}. Kilometer stehen da nicht fest.`]);
   if (km < plan) return pcAnswer([`Ja, kürzer geht immer: ${pcDay(date)} ${fmtNum(km)} statt ${fmtNum(plan)} km.`, "Dafür muss ich nichts ändern, deine Uhr trägt die echten Kilometer ein."]);

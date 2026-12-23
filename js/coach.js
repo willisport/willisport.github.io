@@ -443,6 +443,19 @@ function coachFeastDays(text) {
   return text.replace(/(\S+\s+)?\bweihnachten\b/gi, (m, w = "") => (/^(froh|fröh|schön|gesegn|nach|vor|seit|ab)/i.test(w) ? m : /^bis\s/i.test(w) ? `${w}26.12.` : `${w}24.12. bis 26.12.`));
 }
 
+/** "Was steht Weihnachten an?", "Muss ich Weihnachten arbeiten?": alle drei Tage zeigen, nicht heute */
+function coachFeastAnswer(s, raw) {
+  if (/^(froh|froeh|schoen|gesegn)\w* (weihnacht|fest|feiertag)/.test(s.norm)) return coachTell(["Danke, dir auch frohe Weihnachten!"]);
+  if (/^(frohes neues|gesundes neues|guten rutsch)\b/.test(s.norm)) return coachTell(["Danke, dir auch!"]);
+  if (!s.question || s.dates.length) return null;
+  if (/\bnach weihnachten\b/.test(s.norm)) return coachAnswer(pcRead(raw.replace(/\bnach weihnachten\b/i, "am 27.12.")));
+  const days = pcRead(coachFeastDays(raw.replace(/\b(den )?weihnachtstagen?\b/gi, "Weihnachten"))).dates, until = planInputs().rosterUntil;
+  if (days.length !== 3) return null;
+  if (/\b(arbeit\w*|schicht\w*|dienst\w*)\b/.test(s.t) || /\b(habe?|bekomme|kriege) ich\b.*\bfrei\b/.test(s.t))
+    return coachTell(days.map(d => { const l = coachWorkItems(d).filter(x => x.kind !== "termin"); return [pcDayShort(d), l.length ? l.map(coachItemText).join(", ") : until && d > until ? "Dienstplan noch nicht da" : "frei"]; }));
+  return /\bwas (steht|mache?|ist|habe?|muss|kommt|liegt)\b|\bplan\b|\b(training|trainieren?|sport)\b/.test(s.t) && !PC_FREE.test(s.t) ? coachTell(days.flatMap(coachDayLines)) : null;
+}
+
 /** Eingabe -> { kind: "antwort"|"aenderung"|"unklar", lines, chips, change }. Speichert nichts. */
 function coachReply(raw) {
   let s = pcRead(raw);
@@ -457,7 +470,7 @@ function coachReply(raw) {
     const p = coachPreview(s, "Klingt noch nicht sicher, ich ändere nichts. So sähe es aus:");
     if (p) return { kind: "antwort", ...p };
   }
-  const a = coachAnswer(s);
+  const a = coachFeastAnswer(s, raw) || coachAnswer(s);
   if (a) return { kind: "antwort", ...a };
   const d = s.dates.find(x => x >= isoToday()), w = d ? pcCap(pcDateWord(d)) : "Freitag";
   return { kind: "unklar", ...coachTell(["Das habe ich nicht sicher verstanden. Ich habe nichts geändert.", "Meinst du so etwas?"], [d ? `Was steht ${/^(heute|morgen)$/.test(pcDateWord(d)) ? "" : "am "}${pcDateWord(d)} an?` : "Was steht morgen an?", `${w} kein Training`, `Lauf auf ${d ? pcDateWord(d) : "Samstag"}`]) };
@@ -642,7 +655,7 @@ document.addEventListener("submit", (e) => {
 });
 
 document.addEventListener("click", (e) => {
-  const b = e.target.closest && e.target.closest("[data-coach-say], [data-coach-yes], [data-coach-no], [data-coach-undo], [data-coach-week], [data-coach-shift]");
+  const b = e.target.closest && e.target.closest("[data-coach-say], [data-coach-do], [data-coach-yes], [data-coach-no], [data-coach-undo], [data-coach-week], [data-coach-shift]");
   if (!b) return;
   const d = b.dataset;
   if (d.coachSay) coachAsk(d.coachSay);
@@ -650,6 +663,7 @@ document.addEventListener("click", (e) => {
   else if (d.coachNo) coachDecide(Number(d.coachNo), false);
   else if (d.coachUndo) coachUndo(Number(d.coachUndo));
   else if (!canEdit()) return;
+  else if (d.coachDo) { const r = coachReply(d.coachDo); if (r.change) coachConfirm(r.change); else coachAsk(d.coachDo); }      // Knopf ausserhalb des Coach-Tabs: gleich als Fenster fragen
   else if (d.coachWeek) coachConfirm(d.coachWeek === "light" ? pcLightChange() : pcLightEndChange());
   else if (d.coachShift) coachConfirm(coachShiftChange(Number(d.coachShift)));
 });

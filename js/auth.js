@@ -4,10 +4,10 @@
 const AUTH_SESSION_KEY = "basisAuthSession_v2";
 const GITHUB_REPO = "willisport/willisport.github.io";
 const HOSTED_SYNC_WORKER_URL = "https://basis-sync-worker.willi-laurisch.workers.dev";
-/* Datendateien direkt von GitHub (raw), nicht ueber die Pages-Seite - so
-   sind Freischaltungen/Syncs sofort sichtbar, ohne auf einen kompletten
-   Pages-Rebuild warten zu muessen (der kann mehrere Minuten dauern). */
-const RAW_DATA_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/main`;
+/* Datendateien direkt von GitHub, nicht ueber die Pages-Seite: Die braucht nach jeder Aenderung noch etwa eine Minute.
+   Wie die Seite dort an den neuesten Stand kommt, steht in js/boot.js (fetchNewest). */
+const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}`;
+const RAW_DATA_BASE = `${RAW_BASE}/main`;
 
 let CURRENT_ROLE = "owner";
 let CURRENT_USERNAME = "";

@@ -39,17 +39,67 @@ async function fetchJson(url, ms = NET_MS, opts = {}) {
   } finally { clearTimeout(timer); }
 }
 
-/** Frische Dateiversion: raw.githubusercontent mit Cache-Buster (kein Rate-Limit), erst danach die GitHub-API
-    (60 Anfragen/Stunde ohne Login - deshalb nur als Reserve). */
-async function fetchFreshFile(path) {
-  try {
-    return await fetchJson(`${RAW_DATA_BASE}/${path}?cb=${Date.now()}`);
-  } catch (err) {
-    if (err && err.status === 404) throw err;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) throw err;
-  }
-  return fetchFileViaGithubApi(path);
+/* Der neueste Stand: Unter "main" gibt raw.githubusercontent.com bis zu 5 Minuten lang die alte Datei heraus, auch mit ?cb=
+   (gemessen am 23.12.2026). Deshalb nennt zuerst die GitHub-API den letzten Commit, und die Dateien kommen unter dessen Kennung:
+   sofort neu, und Daten und Plan gehoeren immer zusammen. Die API erlaubt nur 60 Fragen pro Stunde und Internet-Anschluss. Darum
+   teilen sich mehrere Leser eine Antwort, und die letzten 25 bleiben fuer Speichern, Sync und Logins. Danach gilt "main". */
+const HEAD = { sha: "", at: 0, past: {}, files: {}, ask: null, left: 60, reset: 0, failedAt: 0 };
+const HEAD_SPARE = 25;
+/** Wartet gerade jemand auf ein Ergebnis? Dann immer neu fragen, sonst reicht eine Antwort, die 15 s alt ist. */
+const headUrgent = () => !!SYNC_UI.running || STORE.posted.length > 0 || (typeof LOGINS_UI !== "undefined" && LOGINS_UI.busy);
+
+/** Kennung des letzten Commits; "" = gerade nicht zu erfahren */
+function newestCommit(maxAge = headUrgent() ? 3000 : 15000) {
+  const now = Date.now();
+  if (HEAD.sha && Math.abs(now - HEAD.at) < maxAge) return Promise.resolve(HEAD.sha);
+  if (now >= HEAD.reset) HEAD.left = 60;
+  if (Math.abs(now - HEAD.failedAt) < 20000 || HEAD.left < 1 || (HEAD.left <= HEAD_SPARE && !headUrgent())) return Promise.resolve("");
+  if (!HEAD.ask) HEAD.ask = askCommit().catch(() => { HEAD.failedAt = Date.now(); return ""; }).finally(() => { HEAD.ask = null; });
+  return HEAD.ask;
 }
+async function askCommit() {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/commits/main`, { cache: "no-store", headers: { Accept: "application/vnd.github.sha" }, signal: ctl.signal });
+    const sha = res.ok ? (await res.text()).trim() : "", now = Date.now();
+    const left = parseInt(res.headers.get("x-ratelimit-remaining"), 10), reset = parseInt(res.headers.get("x-ratelimit-reset"), 10) * 1000;
+    if (Number.isFinite(left)) HEAD.left = left;
+    if (res.status === 403 || res.status === 429) HEAD.left = 0;
+    HEAD.reset = Math.min(Math.max(reset || 0, now + 60000), now + 3600000);      // die Uhr des Geraets kann falsch gehen
+    if (!/^[0-9a-f]{40}$/.test(sha)) return "";
+    // Gerade erst ueberholt und schon wieder da? Dann kam die Antwort von einem Server, der noch nicht so weit ist: nicht zurueckspringen.
+    if (sha !== HEAD.sha && !(Math.abs(now - (HEAD.past[sha] || 0)) < 120000)) {
+      if (Object.keys(HEAD.past).length > 50) HEAD.past = {};
+      if (HEAD.sha) HEAD.past[HEAD.sha] = now;
+      HEAD.sha = sha;
+      HEAD.files = {};
+    }
+    HEAD.at = now;
+    return HEAD.sha;
+  } finally { clearTimeout(timer); }
+}
+
+/** {file, sure}. sure = so steht es gerade wirklich auf main; sonst kann die Datei bis zu 5 Minuten alt sein. */
+async function fetchNewest(path, maxAge) {
+  const sha = await newestCommit(maxAge);
+  if (sha && sha === HEAD.sha && HEAD.files[path]) return { file: HEAD.files[path], sure: true };
+  const bySha = async () => {
+    const file = await fetchJson(`${RAW_BASE}/${sha}/${path}?cb=1`);
+    if (file && file.iv && sha === HEAD.sha) HEAD.files[path] = file;             // nur Verschluesseltes merken, das aendert niemand
+    return { file, sure: true };
+  };
+  const byMain = async () => ({ file: await fetchJson(`${RAW_DATA_BASE}/${path}?cb=${Date.now()}`), sure: false });
+  const byApi = async () => ({ file: await fetchFileViaGithubApi(path), sure: true });
+  let last;
+  for (const from of sha ? [bySha, byApi, byMain] : [byMain, byApi]) {
+    try { return await from(); } catch (err) {
+      last = err;
+      if (navigator.onLine === false || (err && err.status === 404 && from !== bySha)) break;      // kein Netz, oder die Datei gibt es nicht
+    }
+  }
+  throw last;
+}
+async function fetchFreshFile(path) { return (await fetchNewest(path)).file; }
 function fetchFileViaGithubApi(path) {
   return fetchJson(`https://api.github.com/repos/${GITHUB_REPO}/contents/${path}`, NET_MS, { headers: { Accept: "application/vnd.github.raw+json" } });
 }
@@ -118,7 +168,8 @@ function sessionValid(session, auth) {
 /** Login-Liste. null = es gibt keine: die Seite laeuft lokal ohne Login. */
 async function loadAuthConfig() {
   const own = fetchJson(FILE_AUTH).catch(err => { if (err.status === 404) return null; throw err; });
-  const raw = fetchJson(`${RAW_DATA_BASE}/${FILE_AUTH}?cb=${Date.now()}`, 8000);
+  // Haengt GitHub, reicht nach 8 s die eigene Kopie: sonst stuende hier bis zu 35 s "Lade deine Daten …".
+  const raw = Promise.race([fetchFreshFile(FILE_AUTH), new Promise((_, no) => setTimeout(() => no(new Error("GitHub antwortet nicht")), 8000))]);
   raw.catch(() => { /* unten behandelt */ });
   if (await own.catch(() => true) === null && !/\.github\.io$/.test(location.hostname)) return null;      // dort waere eine fehlende Datei nur eine Stoerung
   try { return await raw; } catch (err) { const a = await own; if (!a) throw err; return a; }
@@ -315,9 +366,9 @@ async function runHostedSync(_onData, { needRev = null, onStarted = null, calmMs
     const result = await fetchJson(HOSTED_SYNC_WORKER_URL, 25000, { method: "POST" });
     if (!result.ok) throw new Error(result.error || "Der Sync ließ sich nicht starten");
     if (onStarted) onStarted();
-    const end = Date.now() + (needRev ? 420000 : 260000);
-    while (Date.now() < end) {
-      await new Promise(r => setTimeout(r, 7000));
+    const began = Date.now(), end = began + (needRev ? 420000 : 260000);
+    for (let wait = 26000; Date.now() < end; wait = Date.now() - began < 90000 ? 7000 : 15000) {      // ein Lauf dauert 25 bis 55 s
+      await new Promise(r => setTimeout(r, wait));
       try {
         const d = await readFresh(FILE_DATA);
         if (!d.value && PRISTINE_DATA && PRISTINE_DATA.syncedAt !== before && !tooOld(PRISTINE_DATA)) return true;      // checkFresh war schneller

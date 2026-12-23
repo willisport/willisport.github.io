@@ -3,6 +3,7 @@
    - CSS/JS mit ?v= in der URL:  Cache zuerst (die Version steckt in der URL)
    - Daten (data/*.json):        Netz zuerst, hoechstens 3 s, sonst der letzte Stand.
                                  Mit ?cb= will die Seite ausdruecklich das Neueste: dann nie etwas Altes liefern.
+                                 Von GitHub kommen sie unter der Kennung des Commits, im Cache liegen sie unter "main" (plainKey).
    - Icons, Manifest:            aus dem Cache, im Hintergrund aktualisieren
    Eine neue Version der Seite kommt erst in den Cache, wenn auch alle ihre Dateien da sind. So startet sie ohne Netz nie halb.
    Ausschalten: Seite mit ?nosw=1 oeffnen. */
@@ -25,7 +26,8 @@ self.addEventListener("activate", (event) => {
 });
 
 const isDataFile = (u) => /\/data\/[^/]+\.json$/.test(u.pathname);
-const plainKey = (u) => u.origin + u.pathname;
+/* Daten von GitHub kommen unter der Kennung des Commits (/<40 Zeichen>/data/...). Abgelegt wird immer unter "main": dort sucht sie die Seite ohne Netz. */
+const plainKey = (u) => u.origin + (u.hostname === "raw.githubusercontent.com" ? u.pathname.replace(/^((?:\/[^/]+){2})\/[0-9a-f]{40}\//, "$1/main/") : u.pathname);
 
 async function keepFile(key, res) {
   const cache = await caches.open(CACHE);
@@ -48,7 +50,7 @@ async function keepPage(key, res) {
   await cache.put(key, res);
   // Die Fassung davor laedt vielleicht gerade noch: ihre Dateien gehen erst beim naechsten Start weg. Vom Server kaeme unter der alten Adresse schon der neue Inhalt.
   const wanted = new Set([...files, ...(before ? filesOf(await before.text(), key) : [])]);
-  for (const req of await cache.keys()) if (/\.(?:js|css)\?v=/.test(req.url) && !wanted.has(req.url)) await cache.delete(req);
+  for (const req of await cache.keys()) if ((/\.(?:js|css)\?v=/.test(req.url) && !wanted.has(req.url)) || /\/[0-9a-f]{40}\/data\//.test(req.url)) await cache.delete(req);
 }
 
 /* Die Seite selbst immer beim Server erfragen: im Browser-Cache liegt sie bis zu 10 Minuten in der alten Fassung, und die startet mit den neuen Dateien nicht. */
