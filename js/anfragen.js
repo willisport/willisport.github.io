@@ -130,7 +130,7 @@ function renderPlanaenderungen() {
   if (typeof GITHUB_REPO === "undefined") { panel.innerHTML = `<div class="stack"><div class="card"><p class="card-note">Anfragen gibt es nur auf der Seite im Internet.</p></div></div>`; return; }
   const form = `<details class="card fold-card" id="req-form"${REQ.showForm ? " open" : ""}><summary class="card-head"><span class="card-title">Selbst etwas schreiben</span>${icon("down", 18)}</summary>${reqFormHtml()}</details>`;
   const list = `<section class="card"><div class="card-head"><h2 class="card-title">Nachrichten an dich</h2><button type="button" class="btn-act" data-req-act="reload">Neu laden</button></div><div id="req-list"></div></section>`;
-  panel.innerHTML = `<div class="stack rq">${list}${form}</div>`;
+  panel.innerHTML = widgetCols("planaenderungen", "wv-cols rq", [["list", "Nachrichten an dich", list]], [["form", "Selbst etwas schreiben", form]]);
   paintRequests();
   deferTabLoad("planaenderungen", () => loadRequests());      // erst beim Oeffnen des Tabs
 }

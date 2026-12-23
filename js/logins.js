@@ -69,19 +69,13 @@ function renderLogins() {
   const panel = document.getElementById("tab-logins");
   if (!panel) return;
   if (typeof CURRENT_ROLE !== "undefined" && CURRENT_ROLE !== "owner") { panel.innerHTML = ""; return; }
-  if (!panel.querySelector("#lg-users")) {
+  if (!panel.querySelector("#lg-box")) {
     panel.innerHTML = `
       <div class="page-head">
         <div class="page-title">Wer darf mitlesen?</div>
         <div class="page-sub">Freunde sehen deinen Plan, ändern kannst nur du ihn.</div>
       </div>
-      <div class="stack lg-stack">
-        <div id="lg-admin-top"></div>
-        <div class="card" id="lg-requests"></div>
-        <div class="card" id="lg-users"></div>
-        <div class="card" id="lg-key"></div>
-        <div id="lg-admin-bottom"></div>
-      </div>`;
+      <div id="lg-box"></div>`;
     if (!panel.dataset.lgBound) {
       panel.dataset.lgBound = "1";
       bindLogins(panel);
@@ -108,10 +102,25 @@ function paintCard(id, html) {
   el.querySelectorAll("details").forEach(d => { if (open.has(d.dataset.dkey)) d.open = true; });
 }
 
+/** Karten an ihren Platz. Beim Umordnen wandern die vorhandenen Karten mit, damit ein halb getipptes Passwort nicht verloren geht.
+    Fehlt der Freischalt-Code, steht seine Karte vorn (am Handy ganz oben), sonst hinten. */
+function placeLogins(hasAdmin) {
+  const box = document.getElementById("lg-box");
+  if (!box) return;
+  const card = (id, name) => [id, name, `<div${id === "admin" ? "" : ' class="card"'} id="lg-${id}"></div>`], admin = card("admin", "Freischalt-Code"), key = card("key", "Neuer Schlüssel");
+  const html = widgetCols("logins", "wv-cols", [card("requests", "Offene Anfragen"), card("users", "Freigeschaltet")], hasAdmin ? [key, admin] : [admin, key], hasAdmin ? null : ["admin", "requests", "users", "key"]);
+  if (box.firstChild && LOGINS_UI.frame === html) return;
+  LOGINS_UI.frame = html;
+  const next = document.createElement("div");
+  next.innerHTML = html;
+  ["requests", "users", "key", "admin"].forEach(id => { const old = document.getElementById("lg-" + id); if (old) next.querySelector("#lg-" + id).replaceWith(old); });
+  box.replaceChildren(...next.childNodes);
+}
+
 function paintLogins() {
   const hasAdmin = !!getAdminKey();
-  paintCard("lg-admin-top", hasAdmin ? "" : adminCardHtml(false));
-  paintCard("lg-admin-bottom", hasAdmin ? adminCardHtml(true) : "");
+  placeLogins(hasAdmin);
+  paintCard("lg-admin", adminCardHtml(hasAdmin));
   paintCard("lg-requests", requestsCardHtml());
   paintCard("lg-users", usersCardHtml());
   paintCard("lg-key", keyCardHtml());
@@ -323,7 +332,7 @@ function saveAdminKey(input) {
 function loginReady(where) {
   if (LOGINS_UI.busy) return false;
   if (getAdminKey()) return true;
-  loginMsg(where, "Erst oben den Freischalt-Code eintragen.", "warn");
+  loginMsg(where, "Erst den Freischalt-Code eintragen.", "warn");
   return false;
 }
 

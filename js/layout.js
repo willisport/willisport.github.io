@@ -33,16 +33,17 @@ function layoutMerge(saved, def) {
 
 /** Spalten einer Seite. Ohne eigene Handy-Reihenfolge gilt dort die vom PC: erst links, dann rechts. */
 function layoutCols(tab, wide, mine = layoutAll()[tab] || {}) {
-  const { left, right } = LAYOUT_LAST[tab], keys = (list) => list.map(w => w[0]), w = layoutRead(mine.w);
-  return wide ? layoutMerge(w, [keys(left), keys(right)]) : layoutMerge(layoutRead(mine.p) || (w && [w.flat()]), [[...keys(left), ...keys(right)]]);
+  const { left, right, phone } = LAYOUT_LAST[tab], keys = (list) => list.map(w => w[0]), w = layoutRead(mine.w);
+  return wide ? layoutMerge(w, [keys(left), keys(right)]) : layoutMerge(layoutRead(mine.p) || (w && [w.flat()]), [phone || [...keys(left), ...keys(right)]]);
 }
 
-/** Die zwei Spalten einer Seite. left/right: [[Kennung, Name, HTML], ...] in der gewohnten Reihenfolge */
-function widgetCols(tab, cls, left, right) {
-  LAYOUT_LAST[tab] = { left, right };
-  if (LAYOUT_EDIT && LAYOUT_EDIT.tab === tab) return layoutEditorHtml();
+/** Die zwei Spalten einer Seite. left/right: [[Kennung, Name, HTML], ...] in der gewohnten Reihenfolge.
+    phone: gewohnte Reihenfolge am Handy als Kennungen, falls sie nicht "erst links, dann rechts" ist.
+    Beim Anpassen bleibt die Seite unsichtbar stehen (css/layout.css): halb Getipptes und laufende Abfragen finden ihre Felder wieder. */
+function widgetCols(tab, cls, left, right, phone) {
+  LAYOUT_LAST[tab] = { left, right, phone };
   const html = new Map([...left, ...right].map(w => [w[0], w[2]])), cols = layoutCols(tab, LAYOUT_WIDE.matches);
-  return `<div class="${cls}">${cols.map(c => `<div class="stack">${c.map(k => html.get(k)).join("")}</div>`).join("")}</div>
+  return `${LAYOUT_EDIT && LAYOUT_EDIT.tab === tab ? layoutEditorHtml() : ""}<div class="${cls}">${cols.map(c => `<div class="stack">${c.map(k => html.get(k)).join("")}</div>`).join("")}</div>
     <button type="button" class="lay-open" data-lay-open="${tab}">${icon("edit", 18)}<span>Anpassen</span></button>`;
 }
 
@@ -117,7 +118,7 @@ function layoutStep(btn) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("[data-lay-open], [data-lay-act], [data-lay-move]");
   if (!b) return;
-  if (b.dataset.layOpen) { layoutOpen(b.dataset.layOpen); return; }
+  if (b.dataset.layOpen !== undefined) { if (!LAYOUT_EDIT) layoutOpen(b.dataset.layOpen || ACTIVE_TAB); return; }      // oben in der Leiste: die offene Seite
   if (!LAYOUT_EDIT) return;
   if (b.dataset.layMove) layoutStep(b);
   else if (b.dataset.layAct === "save") layoutSave();

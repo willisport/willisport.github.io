@@ -680,19 +680,13 @@ function renderCoach(data) {
   // ueber die Meldung unten zurueckgenommen? Dann steht es auch hier so
   COACH_LOG.forEach(e => { if (e.undo && fxDeepEqual(e.undo.before, storeStrip(loadOverrides()))) { e.undo = null; e.state = "zurueck"; } });
   document.getElementById("tab-coach").innerHTML = `
-    <div class="coach-cols">
-      <div class="stack">
-        ${coachTodayHtml(data)}
-        ${coachAskHtml()}
-      </div>
-      <div class="stack">
-        ${planHintCardHtml(data)}
-        ${coachStatusHtml(data)}
-        <details class="card fold-card" data-dkey="coach-fallback"><summary class="card-head"><span class="card-title">Wenn etwas nicht klappt</span>${icon("down", 18)}</summary>
-          <div class="rule-list">${COACH_FALLBACKS.map(([a, b]) => `<div class="rule-row"><b>${escapeHtml(a)}</b><p>${escapeHtml(b)}</p></div>`).join("")}</div></details>
-        ${planRulesCardHtml()}
-      </div>
-    </div>`;
+    ${widgetCols("coach", "coach-cols", [["today", "Empfehlung für heute", coachTodayHtml(data)], ["ask", "Fragen oder ändern", coachAskHtml()]], [
+      ["hint", "Vorschlag aus deinen Daten", planHintCardHtml(data)],
+      ["status", "Dein Stand", coachStatusHtml(data)],
+      ["fallback", "Wenn etwas nicht klappt", `<details class="card fold-card" data-dkey="coach-fallback"><summary class="card-head"><span class="card-title">Wenn etwas nicht klappt</span>${icon("down", 18)}</summary>
+          <div class="rule-list">${COACH_FALLBACKS.map(([a, b]) => `<div class="rule-row"><b>${escapeHtml(a)}</b><p>${escapeHtml(b)}</p></div>`).join("")}</div></details>`],
+      ["rules", "Warum ist der Plan so?", planRulesCardHtml()],
+    ])}`;
   attachSpeechButton(document.getElementById("coach-mic"), coachAsk);
 }
 

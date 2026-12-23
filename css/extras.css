@@ -41,7 +41,6 @@ html.fx-no-charts .sz-fill, html.fx-no-cards .sz-now { animation: none; }
 
 /* ---------- Anfragen ---------- */
 
-@media (min-width: 1180px) { .stack.rq { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; } }   /* PC: zwei Spalten wie auf den anderen Seiten */
 .rq .field-label { display: block; margin: 12px 0 6px; }
 .rq #req-form .btn-big { margin-top: 12px; width: 100%; }
 .rq .note-box { min-height: 96px; }

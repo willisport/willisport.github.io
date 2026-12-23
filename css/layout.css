@@ -1,7 +1,12 @@
 /* Karten selbst verschieben (js/layout.js) */
 .lay-open { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 20px auto 4px; padding: 8px 20px; border: 0; border-radius: 999px; background: var(--fill-soft); color: var(--text-dim); font: 600 14.5px/1.2 var(--font-body); cursor: pointer; }
 .lay-open:hover { color: var(--text); }
-[id^="tab-"]:has(#layout-edit) > :not(#layout-edit):not(:has(#layout-edit)), .today-stack:has(> #layout-edit) > :not(#layout-edit) { display: none; }   /* beim Anpassen nur die Kacheln */
+/* beim Anpassen nur die Kacheln zeigen, die Seite selbst bleibt unsichtbar stehen */
+#layout-edit ~ *, .today-stack:has(> #layout-edit) > :not(#layout-edit), [id^="tab-"]:has(#layout-edit) > :not(#layout-edit):not(:has(#layout-edit)) { display: none !important; }
+/* derselbe Knopf oben in der Leiste, auf jeder Seite an derselben Stelle */
+.lay-top span { display: none; font: 600 14px/1 var(--font-body); }
+@media (min-width: 600px) { .lay-top { gap: 8px; width: auto; padding: 0 14px; } .lay-top span { display: inline; } }
+html:has(#layout-edit) .lay-top { visibility: hidden; }
 .lay .card-title { margin: 0 0 4px; }
 .lay .card-note { margin: 0; }
 .lay-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: var(--gap); }

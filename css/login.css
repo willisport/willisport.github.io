@@ -68,15 +68,7 @@
 
 /* ---------- Tab Logins ---------- */
 
-.lg-stack { max-width: 640px; }
-.lg-stack > div:empty { display: none; }
-/* PC: links wer mitliest, rechts Code und Schluessel */
-@media (min-width: 1180px) {
-  .lg-stack { max-width: none; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-items: start; }
-  #lg-requests { grid-area: 1 / 1; } #lg-users { grid-area: 2 / 1 / span 2; }
-  #lg-admin-top { grid-area: 1 / 2 / span 2; } #lg-key { grid-area: 3 / 2; } #lg-admin-bottom { grid-area: 3 / 2; }
-  #lg-admin-top:empty ~ #lg-key { grid-area: 1 / 2 / span 2; }
-}
+#lg-box .stack > div:empty { display: none; }
 .lg-card-head .card-title { margin: 0; }
 .lg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .lg-item { margin-bottom: 10px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); }

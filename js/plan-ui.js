@@ -667,18 +667,14 @@ function renderDienstplan() {
   if (!panel || typeof CURRENT_ROLE === "undefined" || CURRENT_ROLE !== "owner") return;
   panel.innerHTML = `
     <div class="page-head"><h2 class="page-title">Arbeit und Termine</h2><div class="page-sub">${escapeHtml(dpNextShiftText())}</div></div>
-    <div class="today-cols dp-cols">
-      <div class="stack">${dpCalendarHtml()}</div>
-      <div class="stack">
-        ${dpImportCardHtml()}
-        ${dpReviewHtml()}
-        ${dpLastChangeHtml()}
-        ${dpSettingsHtml()}
-        ${telegramSettingsHtml()}
-        ${dpCalendarFileHtml()}
-        ${backupCardHtml()}
-      </div>
-    </div>
+    ${widgetCols("dienstplan", "today-cols dp-cols", [["calendar", "Kalender", dpCalendarHtml()]], [
+      ["import", "Neuer Dienstplan", dpImportCardHtml() + dpReviewHtml()],
+      ["change", "Letzte Änderung", dpLastChangeHtml()],
+      ["settings", "Einstellungen", dpSettingsHtml()],
+      ["telegram", "Telegram", telegramSettingsHtml()],
+      ["file", "Kalender-Datei", dpCalendarFileHtml()],
+      ["backup", "Sicherung", backupCardHtml()],
+    ])}
     <div id="dp-dirty-bar" class="dp-dirty" ${DPUI.dirty ? "" : "hidden"}>
       <button type="button" class="btn-big" data-dp="set-reset">Verwerfen</button>
       <button type="button" class="btn-big is-primary" data-dp="set-save">Speichern</button>
