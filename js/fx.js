@@ -219,7 +219,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    if (!on("arrows")) return;
+    if (!on("arrows") || document.getElementById("layout-edit")) return;      // beim Anpassen blaettert die verdeckte Woche nicht mit
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (document.activeElement && document.activeElement.isContentEditable)) return;
     const panel = document.querySelector(".tab-panel.is-active");

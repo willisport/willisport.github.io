@@ -76,9 +76,9 @@ function fxMergeBag(b, l, s) {
 }
 
 /** Sammlung (Tage, Haken, Uhrzeiten ...), deren Teile einzeln zaehlen? Sonst ist es ein Eintrag, der nur als Ganzes Sinn hat (z. B. "sick"). */
-const FX_PLAN_MAPS = ["shifts", "dayStatus", "bodyWeights", "weightLog", "library", "settings", "runOverrides"];
+const FX_PLAN_MAPS = ["shifts", "dayStatus", "bodyWeights", "weightLog", "library", "settings", "runOverrides", "layout"];
 function fxIsMap(path) {
-  if (path[0] === "__plan") return path.length < 2 || (path.length === 2 && FX_PLAN_MAPS.includes(path[1]));
+  if (path[0] === "__plan") return path.length < 2 || (path.length === 2 && FX_PLAN_MAPS.includes(path[1])) || (path.length === 3 && path[1] === "layout");      // Anordnung: jede Seite zaehlt einzeln, Handy und PC auch
   return path.length < 3 && !(path.length === 2 && path[0].startsWith("__"));
 }
 

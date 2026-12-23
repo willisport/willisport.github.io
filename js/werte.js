@@ -54,8 +54,14 @@ function courseAnswer(weeks, race) {
   return { tone: "watch", head: q >= 0.6 ? "Fast" : "Gerade nicht", text: `${fact} Nichts nachholen, einfach nach Plan weiter.` };
 }
 
+function courseRace(all = seasonMilestones()) {
+  const last = all[all.length - 1], today = isoToday();
+  return last && last.big && last.date >= today && daysBetweenIso(today, last.date) < 540 ? last : null;
+}
+const courseTitle = (race) => (race ? `Auf Kurs für ${race.label}?` : "Laufkilometer je Woche");      // Karte und Kachel beim Anpassen heissen gleich
+
 function courseCardHtml(data) {
-  const all = seasonMilestones(), today = isoToday(), last = all[all.length - 1], race = last && last.big && last.date >= today && daysBetweenIso(today, last.date) < 540 ? last : null;
+  const all = seasonMilestones(), today = isoToday(), race = courseRace(all);      // aus derselben Liste: unten steht m === race
   const weeks = courseWeeks(data, race);
   if (!weeks.some(w => w.ran > 0 || w.plan > 0)) return `<section class="card" id="perf-course"><div class="card-head"><span class="card-title">Laufkilometer</span></div><p class="card-note">Noch keine Daten.</p></section>`;
   const first = weeks[0].monday, end = isoAddDays(weeks[weeks.length - 1].monday, 6), a = courseAnswer(weeks, race);
@@ -74,7 +80,7 @@ function courseCardHtml(data) {
   };
   return `
     <section class="card" id="perf-course">
-      <div class="card-head"><h2 class="card-title">${race ? `Auf Kurs für ${escapeHtml(race.label)}?` : "Laufkilometer je Woche"}</h2></div>
+      <div class="card-head"><h2 class="card-title">${escapeHtml(courseTitle(race))}</h2></div>
       <p class="wv-answer"><b class="is-${a.tone}">${escapeHtml(a.head)}</b> ${escapeHtml(a.text)}</p>
       ${chartHtml({
         label: "Laufkilometer je Woche", h: 210, x, now: at(today), read, start: read(Math.max(0, weeks.findIndex(w => w.cur))),
@@ -156,7 +162,7 @@ function perfValuesHtml(data) {
 
 function renderPerformance(data) {
   document.getElementById("tab-performance").innerHTML = `
-    ${widgetCols("performance", "wv-cols", [["course", "Laufkilometer", courseCardHtml(data)], ["pace", "Tempo bei gleichem Puls", paceCardHtml(data)]],
+    ${widgetCols("performance", "wv-cols", [["course", courseTitle(courseRace()), courseCardHtml(data)], ["pace", "Tempo bei gleichem Puls", paceCardHtml(data)]],
       [["values", "Deine Werte", perfValuesHtml(data)], ["shoes", "Laufschuhe", shoesCardHtml(data)], ["ftp", "FTP und Zonen", perfFtpCardHtml(data)], ["weeks", "Zahlen je Woche", perfExtrasHtml(data)]])}`;
 }
 

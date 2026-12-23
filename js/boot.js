@@ -24,8 +24,8 @@ function userIsBusy(calmMs = 15000) {
   return Date.now() - LAST_USER_ACTION < calmMs;
 }
 async function waitUntilIdle(calmMs = 15000, maxMs = 300000) {
-  const end = Date.now() + maxMs;
-  while (userIsBusy(calmMs) && Date.now() < end) await new Promise(r => setTimeout(r, Math.min(1500, calmMs)));
+  const end = Date.now() + maxMs, late = () => end + (document.querySelector(".lay-ghost") ? 10000 : 0);      // nicht mitten im Ziehen einer Karte
+  while (userIsBusy(calmMs) && Date.now() < late()) await new Promise(r => setTimeout(r, Math.min(1500, calmMs)));
 }
 
 /* ---------- Dateien holen ---------- */

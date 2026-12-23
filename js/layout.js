@@ -7,6 +7,7 @@
 const LAYOUT_WIDE = window.matchMedia("(min-width: 1180px)");
 const LAYOUT_KEY = "willi_layout_v1";
 const LAYOUT_LAST = {};            // Seite -> zuletzt gezeichnete Karten { left, right }, je [Kennung, Name, HTML]
+const LAYOUT_FLOAT = { heute: "tomorrow", logins: "admin" };      // Karten, die von selbst wandern: "Morgen" steht abends weiter oben, der Freischalt-Code vorn, solange er fehlt
 let LAYOUT_EDIT = null;            // { tab, wide, cols, leave }, solange "Anpassen" offen ist
 let LAYOUT_DRAG = null;
 
@@ -66,6 +67,7 @@ function layoutEditorHtml() {
 
 function layoutOpen(tab) {
   if (!LAYOUT_LAST[tab]) return;
+  closeToast("layout");                                    // "Rueckgaengig" der vorigen Seite: sonst trifft es ein Finger, der hier etwas anderes will
   LAYOUT_EDIT = { tab, wide: LAYOUT_WIDE.matches, cols: layoutCols(tab, LAYOUT_WIDE.matches), leave: backLayer(() => layoutClose()) };
   renderTab(tab);
   window.scrollTo({ top: 0 });
@@ -84,8 +86,10 @@ function layoutClose() {
 }
 function layoutSave() {
   const { tab, wide, cols } = LAYOUT_EDIT, key = wide ? "w" : "p", page = (TABS.find(t => t.id === tab) || {}).label || "Die Seite";
+  // Steht die wandernde Karte an ihrem gewohnten Platz, wird ihre Stelle nicht gemerkt: dann wandert sie weiter.
+  const free = cols.map(c => c.filter(k => k !== LAYOUT_FLOAT[tab])), order = layoutText(layoutText(layoutMerge(free, layoutCols(tab, wide, {}))) === layoutText(cols) ? free : cols);
   const put = (all) => {                                   // steht es sowieso schon so, wird nichts gemerkt
-    const { [key]: _, ...rest } = all[tab] || {}, mine = layoutText(layoutCols(tab, wide, rest)) === layoutText(cols) ? rest : { ...rest, [key]: layoutText(cols) }, next = { ...all, [tab]: mine };
+    const { [key]: _, ...rest } = all[tab] || {}, mine = layoutText(layoutCols(tab, wide, rest)) === layoutText(cols) ? rest : { ...rest, [key]: order }, next = { ...all, [tab]: mine };
     if (!Object.keys(mine).length) delete next[tab];
     return next;
   };
@@ -110,8 +114,9 @@ function layoutStep(btn) {
   cols[c].splice(i, 1);
   if (move === "side") cols[1 - c].splice(Math.min(i, cols[1 - c].length), 0, k); else cols[c].splice(Math.max(0, i + (move === "up" ? -1 : 1)), 0, k);
   renderTab(LAYOUT_EDIT.tab);
-  const tile = document.querySelector(`.lay-tile[data-w="${k}"]`), again = tile && (tile.querySelector(`[data-lay-move="${move}"]:not(:disabled)`) || tile.querySelector(".lay-btn:not(:disabled)"));
+  const tile = document.querySelector(`.lay-tile[data-w="${k}"]`), again = tile && (tile.querySelector(`[data-lay-move="${move}"]:not(:disabled)`) || tile);      // am Ende angekommen: nicht auf den Gegenpfeil springen, sonst schiebt der naechste Druck sie zurueck
   if (tile) { tile.classList.add("is-moved"); tile.scrollIntoView({ block: "nearest" }); }
+  if (again && again === tile) tile.tabIndex = -1;
   if (again) again.focus({ preventScroll: true });
 }
 
@@ -149,7 +154,7 @@ document.addEventListener("pointerdown", (e) => {
   mark.className = "lay-mark";
   document.body.append(ghost);
   tile.classList.add("is-dragged");
-  LAYOUT_DRAG = { id: e.pointerId, tile, ghost, mark, rect, zoom, dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY };
+  LAYOUT_DRAG = { id: e.pointerId, tile, ghost, mark, rect, zoom, dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, lo: e.clientY, hi: e.clientY };
   layoutDragTo();
   requestAnimationFrame(layoutDragScroll);
 });
@@ -171,11 +176,13 @@ function layoutDragTo() {
   const next = [...col[0].querySelectorAll(".lay-tile")].find(t => { const r = d.rect(t); return t !== d.tile && d.y < r.top + r.height / 2; });
   if (next) next.before(d.mark); else col[0].append(d.mark);
 }
-/** Am oberen und unteren Rand laeuft die Seite mit */
+/** Am oberen und unteren Rand laeuft die Seite mit, aber erst, wenn sich der Finger dorthin bewegt */
 function layoutDragScroll() {
   const d = LAYOUT_DRAG;
   if (!d) return;
-  const by = d.y < 100 ? -9 : d.y > window.innerHeight - 150 ? 9 : 0, before = window.scrollY;
+  if (!d.tile.isConnected) { layoutDrop(false); return; }   // Seite wurde neu gezeichnet: am iPhone kommt das Loslassen dann nicht mehr an, die Kachel hinge fest
+  d.lo = Math.min(d.lo, d.y); d.hi = Math.max(d.hi, d.y);
+  const by = d.y < 100 && d.y < d.hi - 8 ? -9 : d.y > window.innerHeight - 150 && d.y > d.lo + 8 ? 9 : 0, before = window.scrollY;
   if (by) window.scrollBy(0, by);
   if (window.scrollY !== before) layoutDragTo();
   requestAnimationFrame(layoutDragScroll);
@@ -185,9 +192,10 @@ function layoutDrop(keep) {
   if (!d) return;
   LAYOUT_DRAG = null;
   d.ghost.remove();
+  d.tile.classList.remove("is-dragged");
   if (keep && d.mark.isConnected && d.tile.isConnected) {
     d.mark.replaceWith(d.tile);
     LAYOUT_EDIT.cols = [...document.querySelectorAll(".lay-col")].map(c => [...c.querySelectorAll(".lay-tile")].map(t => t.dataset.w));
     renderTab(LAYOUT_EDIT.tab);
-  } else { d.mark.remove(); d.tile.classList.remove("is-dragged"); }
+  } else d.mark.remove();
 }

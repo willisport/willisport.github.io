@@ -7,6 +7,8 @@
 .lay-top span { display: none; font: 600 14px/1 var(--font-body); }
 @media (min-width: 600px) { .lay-top { gap: 8px; width: auto; padding: 0 14px; } .lay-top span { display: inline; } }
 html:has(#layout-edit) .lay-top { visibility: hidden; }
+@media (max-width: 599px) { .lay-top { margin: 0 -8px; } }      /* sonst fehlt der Ueberschrift bei grosser Schrift der Platz */
+html:has(#layout-edit) #toasts { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }      /* Meldungen oben: unten laegen sie genau auf "Speichern" */
 .lay .card-title { margin: 0 0 4px; }
 .lay .card-note { margin: 0; }
 .lay-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: var(--gap); }
@@ -27,5 +29,7 @@ html:has(#layout-edit) .lay-top { visibility: hidden; }
 .lay-ghost { position: fixed; left: 0; top: 0; z-index: 500; margin: 0; opacity: 1; pointer-events: none; cursor: grabbing; box-shadow: 0 16px 40px rgba(0, 0, 0, .45), inset 0 0 0 2px var(--accent-fill); }
 .lay-mark { height: 4px; margin-top: 8px; border-radius: 4px; background: var(--accent-fill); }
 .lay-reset { display: block; margin: 12px auto 0; }
-.lay-bar { position: sticky; bottom: 16px; z-index: 30; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; max-width: 520px; margin: 12px auto 0; padding: 10px; border-radius: 20px; background: var(--surface-1); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); }
+.lay-tile, .lay-btn, .lay-reset { scroll-margin: 12px 0 calc(160px + env(safe-area-inset-bottom)); }      /* beim Mitrollen nie hinter der Leiste mit "Speichern" */
+.lay-bar { position: sticky; bottom: 16px; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; max-width: 520px; margin: 12px auto 0; padding: 10px; border-radius: 20px; background: var(--surface-1); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); }
+.lay-bar .btn-big { padding-inline: 8px; }
 @media (max-width: 960px) { .lay-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }
