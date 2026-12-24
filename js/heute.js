@@ -254,7 +254,7 @@ function comebackCardHtml() {
   return `
     <section class="card comeback-card" id="comeback-card">
       <div class="card-title-lg">${icon("heart", 22)}Schön, dass du wieder da bist</div>
-      <p class="sick-lead">${s.to === today ? "Heute noch Pause. " : ""}Die ersten Tage bleiben locker, harte Einheiten kommen frühestens nach etwa einer Woche. Werden Husten oder Fieber wieder stärker: sofort Pause.</p>
+      <p class="sick-lead">${s.to === today ? "Heute noch Pause. " : ""}Die ersten Tage bleiben locker, die Belastung steigt Schritt für Schritt. Werden Husten oder Fieber wieder stärker, oder kommen Brustschmerz, Herzstolpern oder Luftnot dazu: sofort Pause und zum Arzt.</p>
       ${isPlanBeforeRecovery() ? '<p class="card-note">Dein Plan wird gerade angepasst …</p>' : `<ul class="mini-days">${next.map(d => `<li><b>${WEEKDAYS_SHORT[d.weekday]}</b><span>${escapeHtml(dayHeadline(d))}</span></li>`).join("")}</ul>`}
     </section>`;
 }

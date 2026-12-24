@@ -50,6 +50,10 @@ function coachVolumeText() {
 function coachComebackSteps(lengthDays) {
   const fast = (planInputs().settings || {}).returnRamp === "fast";
   if (lengthDays <= 3) return [["Tag 1", "ganz locker"], ["Tag 2–3", "etwa 70 %, nichts Hartes"], ["Danach", "normaler Plan"]];
+  const hybridFrom = (planInputs().settings || {}).hybridFrom;
+  if (lengthDays >= 8 && hybridFrom && String(hybridFrom) <= isoToday())           // lange Krankheit: feste Stufen wie im Planer
+    return [["Tag 1–2", "ganz locker aufs Rad"], ["Tag 3–7", "kurze lockere Läufe, Oberkörper, Core"], ["Woche 2", "schwere Beine leicht, nichts Hartes"],
+      ["Woche 3", "Bein-Ausdauer leicht, langer Lauf kurz"], ["Ab Woche 4", "Sprünge. Hartes kommt zuletzt: erst Ergo, dann Intervall-Läufe"]];
   return fast ? [["Tag 1", "ganz locker, am besten Rad"], ["Tag 2–7", "etwa 70 %, nichts Hartes"], ["Tag 8–14", "etwa 85 %, danach normal"]]
     : [["Tag 1–3", "ganz locker, am besten Rad"], ["Tag 4–7", "etwa 50 %, nichts Hartes"], ["Tag 8–21", "erst 70 %, dann 85 %, danach normal"]];
 }
@@ -440,7 +444,7 @@ function coachUnitQuestion(s, day, kindTest) {
   if (has(/\b(tempo|pace|wie schnell|puls|herzfrequenz|bpm|zone 2|zone2)\b/)) { const h = hitOn && hitOn.unit ? hitOn : coachNextUnits(u => u.type === "lauf", 1)[0]; if (h) { const b = unitTimeInfo(h.unit).body.split(" · ").filter(x => /bpm|km\/h|puls|locker|watt| W\b/i.test(x)); return coachTell([`${coachOn(h.date)}: ${unitTitle(h.unit)}`, ...(b.length ? b.slice(0, 2) : [unitTimeInfo(h.unit).body]).map(x => pcCap(x.replace(/ \(der Puls entscheidet[^)]*\)/, ""))), "Der Puls entscheidet, nicht das Tempo.", coachMaybeSick(h.date)]); } }
   if (day && !s.weekOnly && has(/\bwie lange?\b/) && !kindTest) { const l = dayFor(day).units.filter(u => u.status !== "skipped" && u.tag === "pflicht"), sum = l.reduce((a, u) => a + (Number(u.plannedDurationMin) || 0), 0); return coachTell([sum ? `${coachOn(day)}: ${fmtMin(sum)} Training` : `${coachOn(day)}: kein Training`, l.map(u => `${unitTitle(u)} ${fmtMin(u.plannedDurationMin)}`).join(" · ")]); }
 
-  if (s.kinds.some(k => ["beine", "schwer", "ausdauer"].includes(k.k)) && has(/\b(hintereinander|nacheinander|direkt nach|am tag nach|zweimal am tag)\b/)) return coachTell(["Nein, besser nicht.", "Zwischen zwei Beintagen sollten zwei Tage liegen. So steht es auch im Plan."]);
+  if (s.kinds.some(k => ["beine", "schwer", "ausdauer"].includes(k.k)) && has(/\b(hintereinander|nacheinander|direkt nach|am tag nach|zweimal am tag)\b/)) return coachTell(["Nein, besser nicht.", "Zwischen zwei Beintagen sollten zwei Tage liegen. Und kein Beintag direkt vor dem langen Lauf oder den Intervallen. So steht es auch im Plan."]);
 
   // eine bestimmte Einheit: an dem Tag oder die naechste
   if (kindTest) {

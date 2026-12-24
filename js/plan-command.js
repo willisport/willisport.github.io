@@ -319,7 +319,7 @@ function pcSickChange(from = isoToday(), note = "") {
 function pcHealthyChange() {
   const open = openSickness(), same = open && open.from >= isoToday();
   return { say: "Ich bin wieder gesund", title: "Wieder gesund ab heute", plan: true,
-    lines: same ? ["Die Krankmeldung von heute wird gelöscht, der Plan läuft normal weiter."] : ["Heute ist noch Pause, ab morgen geht es ganz locker los.", "Danach steigt die Belastung in den ersten zwei Wochen Schritt für Schritt."],
+    lines: same ? ["Die Krankmeldung von heute wird gelöscht, der Plan läuft normal weiter."] : ["Heute ist noch Pause, ab morgen geht es ganz locker los.", "Danach steigt die Belastung Schritt für Schritt, nach langer Krankheit über vier Wochen."],
     warn: "Nur wenn Fieber und Husten weg sind und du dich seit gestern gut fühlst.", run: () => reportHealthy() };
 }
 
@@ -842,6 +842,8 @@ function pcMoveChange(hit, to, time) {
   if (!same) {
     const near = (n, test) => dayFor(isoAddDays(to, n)).units.some(u => u !== unit && u.status !== "skipped" && test(u));
     if (isLegStrength(unit) && [-1, 0, 1].some(n => near(n, isLegStrength))) warns.push("Der andere Beintag ist direkt daneben. Besser sind zwei Tage Abstand.");
+    else if (isLegStrength(unit) && near(1, isKeyRun)) warns.push("Am Tag danach steht ein wichtiger Lauf. Mit schweren Beinen wird er zäh.");
+    else if (isKeyRun(unit) && near(-1, isLegStrength)) warns.push("Am Tag davor ist Beintraining. Der Lauf wird mit schweren Beinen zäh.");
     else if (isHardUnit(unit) && [-1, 0, 1].some(n => near(n, isHardUnit))) warns.push("Direkt daneben liegt schon eine harte Einheit.");
     if (target.isRest) warns.push(`${target.weekday} ist eigentlich dein Ruhetag.`);
     if (!at) warns.push("Ich finde keine freie Zeit, die Einheit steht dann ohne Uhrzeit da.");

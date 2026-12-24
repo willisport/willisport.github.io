@@ -70,6 +70,7 @@ DEFAULT_SETTINGS = {
     "ergoForce": [],            # Tage mit leichten Ergo-Bloecken (Rudern/SkiErg), auch in ruhigen Wochen
     "hardPlan": {},             # {"2026-12-28": ["long", "legs"]}: in dieser Woche nur diese harten Einheiten (long, vo2, ergo, legs, endu) - Wiedereinstieg nach Pause
     "returnWeeks": {},          # {"2026-12-14": 0.5, ...}: Faktor fuer Umfang/Kilometer in einzelnen Wochen (Wiedereinstieg nach Pause)
+    "sleepAfterLateMin": 570,   # Hybrid: nach spaeter Heimkehr (Spaetschicht) erste Einheit fruehestens Heimkehr + 9,5 h (8,5 h Bettzeit + Aufstehen); 0 = aus
     "restAuto": False,          # Hybrid: freien Tag der Woche automatisch waehlen (bevorzugt ein Spaetschicht-Tag, sonst Sonntag)
     "restWeekdays": [],         # feste freie Wochentage im Hybrid-Modus (0 = Montag ... 6 = Sonntag)
     "indoor": False,            # Laufband-Vorgaben (km/h) in Lauf-Einheiten
@@ -258,6 +259,7 @@ UNIT_LIB_KEY = {
 # Verletzung / Beschwerden: was fuer den Tag wegfaellt. run = betrifft das Laufen (dann auch
 # sanfter Wiedereinstieg und Fortschrittspause danach), auto_days = laeuft von selbst aus.
 SHORT_ILLNESS_DAYS = 3   # bis hierhin: kurzer Wiedereinstieg statt einer ganzen Aufbauwoche Pause
+LONG_ILLNESS_DAYS = 8    # Hybrid, ab hier: Wiedereinstieg in Stufen (erst Rad, dann kurze Laeufe, dann Kraft, harte Einheiten zuletzt)
 
 INJURY = {
     "knie":        {"label": "Knie", "run": True},
@@ -374,7 +376,7 @@ def normalize_inputs(raw: dict | None) -> dict:
                     clean[k] = v
             except Exception:
                 pass
-        for k in ("runDays", "reps", "thrMin", "bikeMin"):             # Wochenplan: Lauftage, VO2-Wiederholungen (0 = keine), Ergo/Schwelle-Minuten (0 = keine), Rad-Minuten
+        for k in ("runDays", "reps", "thrMin", "bikeMin", "vo2Min"):   # Wochenplan: Lauftage, VO2-Wiederholungen (0 = keine), Ergo/Schwelle-Minuten (0 = keine), Rad-Minuten
             try:
                 v = int(ov[k])
                 if 0 <= v <= 240:
@@ -474,6 +476,17 @@ class DayCtx:
         self.sick_return_level = None   # None | "rest" | "easy" | float Faktor
         self.sick_guess = False
         self.back_from = "Krankheit"    # wonach der Wiedereinstieg ist (Krankheit | Verletzung)
+        self.ret_day = None             # Hybrid: Tag n nach einer Krankheit ab 4 Tagen (1 = erster Tag danach), solange der Wiedereinstieg laeuft
+        self.ret_scale = None           # Faktor fuer die Lauflaenge im Stufen-Wiedereinstieg (None = der Stufenwert sick_return_level gilt)
+        self.ret_light = False          # Krafttraining noch leicht (1 Satz weniger)
+        self.ret_fed = False            # noch nichts nuechtern
+        self.no_vo2 = False             # noch keine Intervall-Laeufe
+        self.no_plyo = False            # noch keine Spruenge
+        self.no_endu = False            # noch keine Bein-Ausdauer (kommt eine Woche nach den schweren Beinen zurueck)
+        self.ret_long = False           # Stufen-Wiedereinstieg nach langer Krankheit laeuft (Tag 1-28)
+        self.ret_since = None           # Tage seit dem Ende einer langen Krankheit (1-56): Bruecke zurueck zur Wochen-Tabelle, Seil-Stufen
+        self.no_ergo = False            # noch kein Ergo, auch nicht leicht (kommt in der dritten Woche zurueck)
+        self.earliest = None            # frueheste Trainingszeit in Minuten (Ausschlafen nach spaeter Heimkehr)
         self.no_run = self.no_hard = self.no_legs = self.no_core = self.no_pull = self.bike_easy = self.no_gym = False
         self.rest = False           # Ruhetag auf Wunsch (wird im Planer wie ein trainingsfreier Tag behandelt)
         self.injury_label = None
@@ -485,6 +498,7 @@ class DayCtx:
     # --- freie Fenster ---
     def compute_free(self, settings):
         ds, de = settings["dayStartMin"], settings["dayEndMin"]
+        ds = max(ds, self.earliest or 0)                   # nach spaeter Heimkehr erst ausschlafen
         busy = merge_intervals([[max(s, 0), min(e, 24 * 60)] for s, e in self.busy])
         free, cursor = [], ds
         for s, e in busy:
@@ -516,6 +530,24 @@ class DayCtx:
             if e - end >= 20:
                 out.append([end, e])
         self.free = out
+
+
+def late_return_min(inputs: dict, d: date):
+    """Spaeteste Heimkehr an diesem Tag in Minuten (Schicht bzw. Termin mit Uhrzeit, jeweils mit Fahrzeit) oder None."""
+    travel_default = int(inputs["settings"]["travelMin"])
+    ds, out = iso(d), None
+    for sh in inputs["shifts"].get(ds, []):
+        out = max(out or 0, hm_to_min(sh["end"]) + travel_default)
+    for ev in inputs["events"]:
+        if ev["date"] != ds or not ev["start"]:
+            continue
+        s = hm_to_min(ev["start"])
+        e = hm_to_min(ev["end"]) if ev["end"] else s + 60
+        tr = ev["travelMin"]
+        if tr is None:
+            tr = travel_default if ev["kind"] == "schule" else 30
+        out = max(out or 0, e + tr)
+    return out
 
 
 def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
@@ -678,12 +710,39 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
             ctx.focus_prefix += f"{ctx.injury_label}-Beschwerden ({hint}) · "
 
         # Wiedereinstieg nach Krankheit bzw. laufrelevanter Verletzung
+        hybrid_day = bool(st.get("hybridFrom")) and ds >= str(st["hybridFrom"])
         if ret_to is not None and d > ret_to and ret_len <= SHORT_ILLNESS_DAYS:
             delta = (d - ret_to).days
             if delta == 1:
                 ctx.sick_return_level = "easy"        # leichte Erkaeltung: 1 Tag locker, dann schnell zurueck
             elif delta <= 3:
                 ctx.sick_return_level = 0.7           # noch keine harten Einheiten (VO2max/Schwelle/langer Lauf)
+        elif ret_to is not None and d > ret_to and ret_len >= LONG_ILLNESS_DAYS and hybrid_day:
+            # Lange Krankheit: Rueckkehr in Stufen, unabhaengig von returnRamp - erst Dauer, dann Haeufigkeit, Haerte zuletzt
+            # (Schwellnus 2022 IOC-Konsens, Elliott 2020). Tag 1-2 nur locker Rad · 3-4 kurze lockere Laeufe · 5-7 dazu Core und
+            # Oberkoerper · 8-14 dazu Beine (leicht) · 15-21 dazu langer Lauf und Ergo · Spruenge nach 3, Intervall-Laeufe nach 4 Wochen.
+            delta = (d - ret_to).days
+            manual_week = iso(monday) in (st.get("returnWeeks") or {})       # die Kilometer dieser Woche sind schon von Hand dosiert
+            if delta <= 56:
+                ctx.ret_since = delta
+            if delta <= 28:
+                ctx.ret_day = delta
+                ctx.no_vo2 = ctx.ret_long = True
+            if delta <= 2:
+                ctx.sick_return_level = "easy"
+            elif delta <= 4:
+                ctx.sick_return_level = 0.5
+            elif delta <= 14:
+                ctx.sick_return_level = 0.85
+                ctx.no_hard = True
+                ctx.no_legs = ctx.no_legs or delta <= 7
+            if delta <= 21:
+                ctx.no_plyo = ctx.ret_light = True
+                ctx.no_endu = ctx.no_ergo = delta <= 14
+                if delta > 2:
+                    ctx.ret_scale = 1.0 if manual_week else (0.5 if delta <= 7 else 0.7 if delta <= 14 else 0.85)
+            if delta <= 14:
+                ctx.ret_fed = True
         elif ret_to is not None and d > ret_to:
             delta = (d - ret_to).days
             fast = st.get("returnRamp") == "fast"
@@ -695,6 +754,28 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                 ctx.sick_return_level = 0.85 if fast else 0.7
             elif delta <= 21 and not fast:
                 ctx.sick_return_level = 0.85
+            if hybrid_day and delta <= 14:
+                ctx.ret_day = delta
+                ctx.no_vo2 = ctx.ret_light = True       # Intervall-Laeufe kommen zuletzt zurueck, die ersten Beintage sind leicht
+                ctx.no_plyo = ctx.ret_fed = delta <= 7
+
+        # Schlaf geht vor: nach spaeter Heimkehr beginnt der naechste Trainingstag spaeter (wer unter 6 h schlaeft, wird deutlich oefter krank: Prather 2015)
+        sleep_min = int(st.get("sleepAfterLateMin") or 0)
+        if sleep_min and hybrid_day:
+            back = late_return_min(inputs, d - timedelta(days=1))
+            if back is not None:
+                first = -(-(back + sleep_min - 24 * 60) // 5) * 5
+                if first > int(st["dayStartMin"]):
+                    ctx.earliest = first
+                    if ctx.kind != "krank":
+                        prev_iso = iso(d - timedelta(days=1))
+                        if inputs["shifts"].get(prev_iso):
+                            late_why = "dem späten Dienst"
+                        elif any(ev["date"] == prev_iso and any(w_ in str(ev.get("title") or "").lower() for w_ in RACE_WORDS) for ev in inputs["events"]):
+                            late_why = "dem Wettkampf"
+                        else:
+                            late_why = "dem späten Termin"
+                        ctx.focus_prefix += f"Ausschlafen nach {late_why} – Training frühestens {min_to_hm(first)} · "
 
         bd = (st.get("bRace") or {}).get("date")
         if bd:
@@ -966,6 +1047,8 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
             run_days = max(2, min(6, int(manual["runDays"])))
         if "reps" in manual:
             reps = int(manual["reps"])
+        if manual.get("vo2Min") and st.get("hybridFrom") and iso(monday) >= str(st["hybridFrom"]):
+            vo2_min = max(2, min(5, int(manual["vo2Min"])))          # Wochenplan: Laenge eines Intervalls in Minuten
         if "thrMin" in manual:
             thr_min = int(manual["thrMin"]) if int(manual["thrMin"]) >= 8 else 0
         if "bikeMin" in manual:
@@ -1657,7 +1740,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         "timeMin": int(total_min),
         "zone2SharePct": 90 if params["phase"] in ("recovery", "taper", "erholung") else 82,
     }
-    label = week_label(monday, inputs, params)
+    label = week_label(monday, inputs, params, any(c.ret_long for c in ctxs))
     note_bits = []
     if any(c.kind == "krank" and not c.rest for c in ctxs):
         note_bits.append("Krankheit – Plan pausiert" + (", die Tage danach sind geschätzt" if any(c.sick_guess and c.kind != "krank" for c in ctxs) else ""))
@@ -1667,7 +1750,8 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
     if params["phase"] == "wettkampf":
         note_bits.append("Wettkampfwoche (Termin im Plan hinterlegt)")
     if missing and not any(c.kind == "krank" and not c.rest for c in ctxs):
-        note_bits.append("keine Zeit für: " + ", ".join(missing))
+        ret_wk = any(c.ret_long or c.ret_since for c in ctxs)          # lange Krankheit: Stufen bis Tag 28, Bruecke bis Tag 56
+        note_bits.append(("im Wiedereinstieg noch nicht eingeplant: " if ret_wk else "keine Zeit für: ") + ", ".join(missing))
     known = any(c.agenda for c in ctxs)
     if not known:
         note_bits.append("Dienstplan noch offen – Zeiten vorläufig")
@@ -1760,12 +1844,16 @@ def _block(monday: date, member) -> tuple[int, int]:
     return before + 1, before + after + 1
 
 
-def week_label(monday: date, inputs: dict, params: dict) -> str:
+def week_label(monday: date, inputs: dict, params: dict, ret_stage: bool = False) -> str:
     """Ueberschrift der Woche, wie sie wirklich ist: Pause, Wiedereinstieg, Wettkampf, Recovery oder Aufbau-Woche n von m.
     Der Aufbau wird ab der letzten Pause/Recovery-Woche gezaehlt, nicht stur im 4-Wochen-Raster."""
     ph = params["phase"]
     if _pause_week(monday, inputs):
         return "Pause · nur Mobility"
+    hyb_ = bool(inputs["settings"].get("hybridFrom")) and iso(monday) >= str(inputs["settings"]["hybridFrom"])
+    if (ph == "taper" and params.get("weeksToRace") == 3 and hyb_ and not ret_stage and not _return_week(monday, inputs)
+            and float((inputs["runOverrides"].get(iso(monday)) or {}).get("longKm") or 0) >= 20):
+        return "Taper · letzter langer Lauf (noch 3 Wo. bis zum Wettkampf)"
     if ph in ("taper", "wettkampf", "erholung"):
         return phase_label(params)
     if _return_week(monday, inputs):

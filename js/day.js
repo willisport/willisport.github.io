@@ -336,6 +336,7 @@ function isGymUnit(u) {
 const isMorningUnit = (u) => /Mobility/i.test(u.name || "");
 const isLegStrength = (u) => /Beintraining|Bein-Ausdauer/i.test(u.name || "");
 const isHardUnit = (u) => !!u.keySession || isLegStrength(u) || /VO2|Intervall|Schwelle|Hügel|Langer Lauf|Backyard|Simulation/i.test(u.name || "");
+const isKeyRun = (u) => /VO2|Intervall|Hügel|Langer Lauf|Backyard|Simulation/i.test(u.name || "");       // Laeufe, die frische Beine brauchen
 
 function unitStartMin(u) {
   const t = unitTimeInfo(u).time;
@@ -408,7 +409,10 @@ function suggestMoves(weekStart, unit, fromDate) {
     if (isLegStrength(unit)) {                                      // die Beine brauchen Abstand
       if ([-1, 1].some(n => has(isoAddDays(d.date, n), isLegStrength))) return;
       if ([-2, 2].some(n => has(isoAddDays(d.date, n), isLegStrength))) score += 6;
+      if (has(isoAddDays(d.date, 1), isKeyRun)) score += 12;        // kein Beintag direkt vor dem langen Lauf oder den Intervallen
     }
+    if (isKeyRun(unit) && has(isoAddDays(d.date, -1), isLegStrength)) score += 12;
+    if (/Plyometrie/i.test(unit.name || "") && (has(isoAddDays(d.date, -1), isLegStrength) || active.some(u => /Bein-Ausdauer|Langer Lauf/i.test(u.name || "")))) score += 12;      // Spruenge nur mit frischen Beinen
     if (isHardUnit(unit) && [-1, 1].some(n => has(isoAddDays(d.date, n), isHardUnit))) score += 6;
     const slot = bestSlot(d, unit, { after: d.date === today ? nowMin() + 20 : 0 });
     if (!slot) return;

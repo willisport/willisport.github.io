@@ -89,8 +89,8 @@ function weekNotesHtml(monday, days) {
   if (maybe) out.push(["sick", `Vorläufig: Das Training gilt nur, wenn du bis dahin gesund bist.`]);
   const open = days.filter(d => isRosterOpen(d.date, wk && wk.meta));
   if (open.length) out.push(["clipboard", open.length === days.length ? "Dienstplan fehlt noch. Tage und Uhrzeiten können sich ändern." : `Dienstplan fehlt noch ab ${WEEKDAYS_SHORT[open[0].weekday]} ${fmtDateShort(open[0].date)}`]);
-  const m = /^keine Zeit für: (.+)$/i.exec((wk && wk.note) || "");
-  if (m && days[6].date >= today) out.push(["info", `Passt nicht mehr rein: ${m[1]}`]);
+  const m = String((wk && wk.note) || "").split(" · ").map(b => /^(keine Zeit für|im Wiedereinstieg noch nicht eingeplant): (.+)$/i.exec(b)).find(Boolean);
+  if (m && days[6].date >= today) out.push(["info", /^im Wiedereinstieg/i.test(m[1]) ? `Kommt im Wiedereinstieg erst später: ${m[2]}` : `Passt nicht mehr rein: ${m[2]}`]);
   return out.map(([ic, t]) => `<p class="wk-note">${icon(ic, 18)}<span>${escapeHtml(t)}</span></p>`).join("");
 }
 

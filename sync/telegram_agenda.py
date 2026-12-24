@@ -249,14 +249,14 @@ def unit_lines(u):
     return [line] + ([f"      vorher Seilspringen {rope}"] if rope else [])
 
 
-FOCUS_KEEP = re.compile(r"^(Arbeit|Abfahrt|zurück|Schule|Uni|Termin|Harter Kurstag|Ruhetag|Wiedereinstieg|Pause|Nur wenn du gesund bist|.*-Beschwerden)")
+FOCUS_KEEP = re.compile(r"^(Arbeit|Abfahrt|zurück|Schule|Uni|Termin|Harter Kurstag|Ruhetag|Wiedereinstieg|Pause|Ausschlafen|Nur wenn du gesund bist|.*-Beschwerden)")
 
 
 def day_info(focus, sick=False):
     """Schicht, Abfahrt, Termine und Besonderheiten aus der Tageszeile. Die Liste der Einheiten am Ende steht ohnehin darunter."""
     text = re.sub(r"\s*\(Fahrt je [^)]*\)", "", str(focus or ""))
     parts = [re.sub(r"^(Ruhetag[^(]*?)\s*\(.*\)$", r"\1", p) for p in text.split(" · ")
-             if FOCUS_KEEP.match(p) and not (sick and re.match(r"Ruhetag|Wiedereinstieg|Pause", p))]
+             if FOCUS_KEEP.match(p) and not (sick and re.match(r"Ruhetag|Wiedereinstieg|Pause|Ausschlafen", p))]
     return " · ".join(parts)
 
 
