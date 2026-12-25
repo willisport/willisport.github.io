@@ -52,6 +52,7 @@ DEFAULT_SETTINGS = {
     "raceName": "Marathon",
     "raceDistanceKm": 42.195,
     "gymOnLateShift": False,    # Studio-Einheiten (Push/Pull/Beine) auch an Spaetschicht-Tagen?
+    "extraRaces": [],           # weitere Wettkaempfe, z. B. eine Generalprobe: [{"date": "2027-05-08", "name": "Probe-Backyard", "start": "13:00", "laps": 8, "lapKm": 6.7, "detail": "..."}]
     "bRace": None,              # Zwischenziel: {"date": "2026-11-28", "name": "Backyard-Lauf", "detail": "...", "km": 30} - Tapering davor, Erholung danach
     "runDays": None,            # Laufeinheiten pro Woche fest vorgeben (sonst 3, ab Fortschrittsstufe 4 dann 4)
     "hardFrom": None,           # "2026-11-09": davor keine harten Einheiten (VO2max, Schwelle, langer Lauf, schwere Beine)
@@ -480,6 +481,7 @@ class DayCtx:
         self.ret_scale = None           # Faktor fuer die Lauflaenge im Stufen-Wiedereinstieg (None = der Stufenwert sick_return_level gilt)
         self.ret_light = False          # Krafttraining noch leicht (1 Satz weniger)
         self.ret_fed = False            # noch nichts nuechtern
+        self.raced_fed = False          # Tage nach einem weiteren Wettkampf: Rad nicht nuechtern
         self.no_vo2 = False             # noch keine Intervall-Laeufe
         self.no_plyo = False            # noch keine Spruenge
         self.no_endu = False            # noch keine Bein-Ausdauer (kommt eine Woche nach den schweren Beinen zurueck)
@@ -577,6 +579,8 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
     no_gym_dates = set(st.get("noGymDays") or [])
 
     free_wish = rest_dates(inputs)
+    xr_dates = set(extra_races(inputs))                        # weitere Wettkaempfe: Renntag und Tag danach ohne anderes Training
+    free_wish |= {iso(x_) for x_ in xr_dates} | {iso(x_ + timedelta(days=1)) for x_ in xr_dates}
 
     ctxs = []
     for i in range(7):
@@ -687,7 +691,7 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
         elif ds in free_wish or (st.get("hybridFrom") and ds >= st["hybridFrom"] and d.weekday() in (st.get("restWeekdays") or [])):
             ctx.kind = "krank"                      # fuer den Planer: kein Training; angezeigt wird es als Ruhetag
             ctx.rest = True
-            if not any(a["kind"] == "frei" for a in ctx.agenda):         # ein eigener Termin "frei" behaelt seinen Titel
+            if d not in xr_dates and not any(a["kind"] == "frei" for a in ctx.agenda):         # ein eigener Termin "frei" behaelt seinen Titel; ein Wettkampftag heisst nicht "Ruhetag"
                 ctx.agenda.append({"kind": "frei", "title": "Ruhetag", "start": None, "end": None})
 
         # Verletzung / Beschwerden
@@ -784,6 +788,16 @@ def build_day_contexts(monday: date, inputs: dict, today: date) -> list[DayCtx]:
                     ctx.no_hard = True                     # letzte Tage vor dem Zwischenziel: nur locker
             except Exception:
                 pass
+        for x_ in xr_dates:                                # weiterer Wettkampf: er ist der lange Lauf der Woche
+            gap_ = (d - x_).days                               # > 0: Tage nach dem Wettkampf
+            if -3 <= gap_ <= 9 or monday_of(x_) <= d <= x_:
+                ctx.no_hard = True                         # Wettkampfwoche, die drei Tage davor und neun Tage danach: nichts Hartes, kein langer Lauf
+            if gap_ in (-2, -1) or 1 <= gap_ <= 9:
+                ctx.no_legs = True                         # kein Beintag direkt davor und in den neun Tagen danach
+            if 2 <= gap_ <= 4:
+                ctx.no_run = True                          # nach dem Ruhetag noch drei Tage ohne Lauf (Rad und Oberkoerper gehen)
+            if 1 <= gap_ <= 9:
+                ctx.raced_fed = True                       # erst erholen: so lange kein Rad auf nuechternen Magen
         hard_from = st.get("hardFrom")
         if hard_from:
             try:
@@ -1057,6 +1071,13 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
     if deload:
         reps = max(3, int(round(reps * 0.85))) if reps >= 3 else reps
         thr_min = max(8, int(round(thr_min * 0.85))) if thr_min else 0
+    x_race = any(monday <= x_ <= monday + timedelta(days=6) for x_ in extra_races(inputs))
+    if x_race:                                                 # weiterer Wettkampf in dieser Woche: sonst nichts Hartes, keine Simulation, kein zweiter langer Lauf
+        reps, thr_min, b2b_km, b_laps, b_sim_date = 0, 0, 0.0, 0, None
+        if "z2Km" not in manual:
+            z2_km = max(4.0, half(z2_km * 0.6))                # ohne Wochenplan: nur kurze lockere Laeufe vor dem Wettkampf
+        if "runDays" not in manual:
+            run_days = min(run_days, 3)
     hill = bool(manual.get("hill")) and reps >= 3
     easy_min = float(manual.get("easyMin") or 0)
     outdoor = bool(manual.get("outdoor"))
@@ -1066,8 +1087,8 @@ def week_params(monday: date, inputs: dict, factor_override: float | None = None
         "p": p, "step": s, "phase": phase, "recovery": phase == "recovery", "deload": deload,
         "factor": round(factor, 3), "z2Km": z2_km, "longKm": long_km, "longRideMin": long_ride,
         "intervalReps": reps, "vo2Min": vo2_min, "thresholdMin": thr_min, "bikeMin": bike_min, "runDays": run_days, "b2bKm": b2b_km, "hill": hill, "easyMin": easy_min, "outdoor": outdoor, "ergoLight": ergo_light,
-        "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2),
-        "bWeek": b_week, "bLaps": b_laps, "bSimDate": b_sim_date, "bLapKm": float(b.get("lapKm") or 6) if b.get("date") else 0,
+        "skipHeavy": phase == "wettkampf" or (phase == "erholung" and factor < 0.6) or (allround and weeks_to_race == 1) or b_week in (1, 2) or x_race,
+        "bWeek": b_week, "bLaps": b_laps, "bSimDate": b_sim_date, "bLapKm": float(b.get("lapKm") or 6) if b.get("date") else 0, "xRace": x_race,
         "weeksToRace": weeks_to_race, "taper": phase in ("taper", "wettkampf"),
     }
 
@@ -1080,6 +1101,79 @@ def mk_unit(name, utype, tag, detail, dur, **extra):
     u = {"name": name, "type": utype, "tag": tag, "detail": detail, "plannedDurationMin": int(dur)}
     u.update(extra)
     return u
+
+
+RACE_ADVICE = (" · bewusst langsamer starten als es sich gut anfühlt (Zone 2), keine Zeit „sparen“ durch Tempo · direkt nach jeder Runde essen "
+               "(ca. 30–60 g Kohlenhydrate pro Stunde, nur Bekanntes), 300–600 ml trinken nach Durst, Koffein erst später")
+
+
+def extra_races(inputs: dict) -> dict:
+    """Weitere Wettkaempfe neben Ziel und Zwischenziel (settings.extraRaces): {Datum: Angaben}.
+    Uebersprungen werden kaputte Eintraege und Tage, die schon Ziel oder Zwischenziel sind oder direkt daneben liegen."""
+    st = inputs.get("settings") or {}
+    b = st.get("bRace")
+    taken = set()
+    for v in (st.get("raceDate"), (b if isinstance(b, dict) else {}).get("date")):
+        try:
+            t = parse_date(str(v)[:10])
+            taken |= {t + timedelta(days=k) for k in (-1, 0, 1)}
+        except Exception:
+            pass
+    out = {}
+    xs = st.get("extraRaces")
+    for x in xs if isinstance(xs, list) else []:
+        try:
+            d = parse_date(x["date"])
+        except Exception:
+            continue
+        if date(2000, 1, 1) <= d <= date(2100, 1, 1) and d not in taken:
+            out[d] = x
+    return out
+
+
+def _de(num) -> str:
+    return f"{num:g}".replace(".", ",")
+
+
+def _pos(v, cap: float) -> float:
+    """Positive Zahl aus einer Einstellung (auch "8", 8.0 oder "6,7"), sonst 0. Werte ueber cap gelten als Tippfehler und zaehlen nicht."""
+    if isinstance(v, bool):
+        return 0.0
+    try:
+        f = float(v.replace(",", ".") if isinstance(v, str) else v)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return f if 0 < f <= cap else 0.0
+
+
+def extra_race_item(x: dict) -> dict:
+    """Karte fuer einen weiteren Wettkampf. Mit "laps" ist die Rundenzahl fest: Danach ist Schluss, auch wenn es gut laeuft."""
+    name = str(x.get("name") or "").strip()
+    try:
+        h_, m_ = (int(t) for t in str(x.get("start") or "").split(":"))
+        start = h_ * 60 + m_ if 0 <= h_ < 24 and 0 <= m_ < 60 else None
+    except Exception:
+        start = None
+    laps, lap_km, km = int(_pos(x.get("laps"), 200)), _pos(x.get("lapKm"), 100), _pos(x.get("km"), 1000)       # Runden zaehlen ganz: 8,9 bleibt 8
+    fixed = laps > 0
+    dur = int(_pos(x.get("durationMin"), 20000))
+    bits = [f"Start {min_to_hm(start)} Uhr"] if start is not None else []
+    if fixed:
+        runden = "1 Runde" if laps == 1 else f"{laps} Runden"
+        if lap_km:
+            km = round(laps * lap_km, 1)
+            bits.append(f"Plan: {runden} à {_de(lap_km)} km ({_de(km)} km), dann Stopp – auch wenn es gut läuft")
+        else:
+            bits.append(f"Plan: {runden}, dann Stopp – auch wenn es gut läuft")
+        dur = dur or laps * 60                                  # Backyard: jede volle Stunde eine Runde
+    if x.get("detail"):
+        bits.append(str(x["detail"]).strip())
+    why = str(x.get("why") or "").strip() or ("Das ist eine Probe für den Hauptwettkampf: Du übst das langsame Tempo, das Essen und die Pausen. "
+                                              "Die Rundenzahl steht vorher fest, damit du danach schnell wieder trainieren kannst." if fixed else "")
+    unit = mk_unit(f"Wettkampf: {name}" if name else "Wettkampf", "lauf", "pflicht", " · ".join(bits) + (RACE_ADVICE if fixed else ""), dur, keySession=True,
+                   **({"plannedKm": km} if km else {}), **({"why": why} if why else {}),
+                   matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(5, (km or 10) * 0.6))})
+    return {"unit": unit, "start": start, "dur": dur}
 
 
 def hint_bike():
@@ -1631,8 +1725,13 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
     params = week_params(monday, inputs)
     ctxs = build_day_contexts(monday, inputs, today)
     _st = inputs["settings"]
-    if _st.get("hybridFrom") and _st.get("restAuto") and iso(monday) >= str(_st["hybridFrom"]) and not any(c.rest for c in ctxs):
-        pick_rest_day(ctxs, (carry or {}).get("rest_wd"))
+    if _st.get("hybridFrom") and _st.get("restAuto") and iso(monday) >= str(_st["hybridFrom"]):
+        _prev, _rest = (carry or {}).get("rest_wd"), [i for i, c in enumerate(ctxs) if c.rest]
+        _xr = {x_ + timedelta(days=k_) for x_ in extra_races(inputs) for k_ in (0, 1)}
+        if not _rest:
+            pick_rest_day(ctxs, _prev)
+        elif _prev is not None and _rest[0] > _prev + 1 and all(ctxs[i].date in _xr for i in _rest):
+            pick_rest_day(ctxs[:_rest[0]], _prev)              # frei ist nur rund um den weiteren Wettkampf: trotzdem hoechstens 7 Trainingstage bis dahin
     if carry is not None:
         _rest_idx = [i for i, c in enumerate(ctxs) if c.rest]
         carry["rest_wd"] = _rest_idx[-1] if _rest_idx else None
@@ -1654,6 +1753,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
             b_date = parse_date(b["date"])
         except Exception:
             b_date = None
+    xraces, cautious = extra_races(inputs), set()
     for i, ctx in enumerate(ctxs):
         if b_date is not None and ctx.date == b_date:
             bkm = b.get("km")
@@ -1662,7 +1762,7 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
             except Exception:
                 b_start = None
             placed[i] = [{"unit": mk_unit(f"Wettkampf: {(b.get('name') or 'Zwischenziel').strip()}", "lauf", "pflicht",
-                                          (f"Start {b['start']} Uhr · " if b_start is not None else "") + (b.get("detail") or "") + " · bewusst langsamer starten als es sich gut anfühlt (Zone 2), keine Zeit „sparen“ durch Tempo · direkt nach jeder Runde essen (ca. 30–60 g Kohlenhydrate pro Stunde, nur Bekanntes), 300–600 ml trinken nach Durst, Koffein erst später",
+                                          (f"Start {b['start']} Uhr · " if b_start is not None else "") + (b.get("detail") or "") + RACE_ADVICE,
                                           int(b.get("durationMin") or 0), keySession=True, **({"plannedKm": float(bkm)} if bkm else {}),
                                           matchHint={"activityTypes": ["running"], "minDistanceKm": int(max(5, (bkm or 10) * 0.6))}),
                           "start": b_start, "dur": int(b.get("durationMin") or 0)}]
@@ -1688,6 +1788,27 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         elif ctx.date == race_date - timedelta(days=1):
             placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken", 20, plannedKm=JOG_KM,
                                           matchHint={"activityTypes": ["running"]}), "start": None, "dur": 20}]
+        elif ctx.kind == "krank" and not ctx.rest:
+            pass                                               # krank gemeldet: keine Wettkampf-Karte, der Tag bleibt Pause
+        elif ctx.date in xraces:                               # weiterer Wettkampf, z. B. die Generalprobe
+            item = extra_race_item(xraces[ctx.date])
+            caution = ("Du warst gerade krank" if ctx.sick_return_level is not None or ctx.ret_day
+                       else "Du hast Beschwerden gemeldet" if ctx.injury_label and ctx.bike_easy else "")
+            if caution:                                        # Wiedereinstieg oder Laufverbot: die Karte bleibt, sagt aber klar, wann er nicht startet
+                item["unit"]["detail"] = " · ".join(t for t in (f"Achtung: {caution}. Nur starten, wenn du ganz gesund und schmerzfrei bist – sonst absagen",
+                                                                 item["unit"]["detail"]) if t)
+                cautious.add(i)
+            placed[i] = [item]
+            roles[i] = {"race"}
+        elif (ctx.date + timedelta(days=1) in xraces and ctx.kind != "krank" and not ctx.no_run
+              and ctx.sick_return_level not in ("rest", "easy")):      # Tag davor (kein Ruhetag, Laufen erlaubt, nicht frisch gesund): nur locker anlaufen und packen
+            placed[i] = [{"unit": mk_unit("Lockeres Auslaufen", "lauf", "pflicht", "15–20 min locker traben + Material checken (Schuhe, Verpflegung, Lampe)", 20, plannedKm=JOG_KM,
+                                          matchHint={"activityTypes": ["running"]}), "start": None, "dur": 20}]
+        elif ctx.date - timedelta(days=1) in xraces:
+            placed[i] = [{"unit": mk_unit("Regeneration nach dem Lauf", "rad", "ergaenzung",
+                                          "30 min Spaziergang oder Rad Zone 1 – Beine ausschütteln, viel trinken und essen", 30,
+                                          matchHint={"activityTypes": BIKE_TYPES}), "start": None, "dur": 30}]
+            roles[i] = {"rest"}
     for i, ctx in enumerate(ctxs):
         items = placed[i]
         # nach Startzeit sortieren (unbestimmte Einheiten ans Ende)
@@ -1695,7 +1816,9 @@ def generate_week(monday: date, inputs: dict, today: date, template_library: dic
         units = [it["unit"] for it in items]
         focus = ctx.focus_prefix
         if roles[i] == {"race"}:
-            focus += "WETTKAMPFTAG"
+            focus += "WETTKAMPFTAG" + (" – nur starten, wenn du gesund und schmerzfrei bist" if i in cautious else "")
+        elif ctx.kind == "krank" and ctx.rest and ctx.date - timedelta(days=1) in xraces and "rest" in roles[i]:
+            focus += "Ruhetag"                                 # Tag nach dem weiteren Wettkampf: nur die Regenerations-Karte
         elif ctx.kind == "krank" and ctx.rest:
             units = [u for u in units if u["name"].startswith("Mobility Beine")]          # Hybrid: nur die Abend-Mobility bleibt
             focus += "Ruhetag – Erholung, kein Training" + (" (nur Mobility direkt nach dem Aufstehen)" if units else "")
@@ -1830,6 +1953,9 @@ def _race_event(monday: date, inputs: dict) -> str | None:
         title = str(e.get("title") or "")
         if iso(monday) <= ds <= end and e.get("kind") in ("termin", "wettkampf") and any(w in title.lower() for w in RACE_WORDS):
             return title.split(" (")[0].strip()
+    for x_date, x in extra_races(inputs).items():              # weitere Wettkaempfe aus den Einstellungen
+        if iso(monday) <= iso(x_date) <= end:
+            return str(x.get("name") or "").split(" (")[0].strip() or "Wettkampf"
     return None
 
 

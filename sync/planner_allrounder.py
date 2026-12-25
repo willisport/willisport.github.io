@@ -317,7 +317,7 @@ class AllrounderPlanner(pl.Planner):
         if params.get("skipHeavy") or pl.iso(monday) in (st.get("noLegsWeeks") or []):
             want["Legs"] = 0
         legs_force_idx = [i for i in range(n) if pl.iso(dates[i]) in (st.get("legsForce") or [])]
-        if legs_force_idx and phase != "wettkampf":
+        if legs_force_idx and phase != "wettkampf" and not params.get("xRace"):
             want["Legs"] = 1                          # ausdruecklich gewuenschte schwere Beine
         if any(c.sick_return_level is not None for c in ctxs) and st.get("returnRamp") != "fast":
             want["Pull"] = min(want["Pull"], 1)       # Wiedereinstieg: Push 2x, Pull nur 1x in dieser Woche
@@ -1375,9 +1375,9 @@ class AllrounderPlanner(pl.Planner):
                         hr_cap = (self.st.get("bikeHrCap") or {}).get(ctx.date.isoformat())
                         load_txt = f"Puls max. {hr_cap}, Watt egal" if hr_cap else f"{self.tg['z2Watt']} W"
                         commit(i, mk_unit("Rad Zone 2", "rad", "pflicht",
-                                          f"{load_txt} · {dur} min{tsuf(start, fasted and not ctx.ret_fed and not after_big(i) and not raced1_)}"
+                                          f"{load_txt} · {dur} min{tsuf(start, fasted and not ctx.ret_fed and not after_big(i) and not raced1_ and not ctx.raced_fed)}"
                                           + (", nicht nüchtern (Wiedereinstieg)" if fasted and ctx.ret_fed else ", nicht nüchtern (erst die Speicher vom langen Lauf auffüllen)" if fasted and after_big(i)
-                                             else ", nicht nüchtern (erst vom Wettkampf erholen)" if fasted and raced1_ else ""),
+                                             else ", nicht nüchtern (erst vom Wettkampf erholen)" if fasted and (raced1_ or ctx.raced_fed) else ""),
                                           dur, plannedKm=bike_km(dur), matchHint=hint_bike()), start, dur)
             if "ergo_light" in r:
                 edur = 45

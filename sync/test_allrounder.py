@@ -2208,3 +2208,229 @@ class SeminarDays(unittest.TestCase):
             self.assertFalse(any("Rückwärtsgehen" in (u.get("title") or "") for u in week["days"][WD[i]]["units"]), d)
             seen |= {u["name"] for wd in WD for u in week["days"][wd]["units"]}
         self.assertTrue({"Schweres Beintraining", "Bein-Ausdauer-Tag", "Langer Lauf"} <= seen)          # sie fallen nicht aus, sie liegen woanders
+
+
+class ExtraRace(unittest.TestCase):
+    """Weiterer Wettkampf neben Ziel und Zwischenziel (settings.extraRaces), z. B. eine Generalprobe mit fester Rundenzahl:
+    eigene Karte am Tag, Ruhetag danach, rundherum nichts Hartes und kein Beintag."""
+    HYB = {"hybridFrom": "2026-11-30", "restAuto": True, "ropeFrom": "2026-12-14", "plyoFrom": "2027-01-04"}
+    MON = date(2027, 5, 3)
+    RACE = date(2027, 5, 7)                                        # Freitag
+    HARD_NAMES = HARD + ("Backyard-Simulation", "Ergo-Blöcke (Rudern/SkiErg)")
+    LEGS = ("Schweres Beintraining", "Bein-Ausdauer-Tag")
+
+    def entry(self, day=None, **extra):
+        return dict({"date": pl.iso(day or self.RACE), "name": "Probe-Backyard", "start": "13:00", "laps": 8, "lapKm": 6.7}, **extra)
+
+    def weeks(self, entries=None, weeks=1, start=None, **raw):
+        st = dict(self.HYB, **raw.pop("settings", {}))
+        if entries is not None:
+            st["extraRaces"] = entries
+        return plan(dict(raw, settings=st), start=start or self.MON, weeks=weeks)
+
+    def card(self, **extra):
+        day = self.weeks([self.entry(**extra)])[pl.iso(self.MON)]["days"]["Freitag"]
+        return day, day["units"][0]
+
+    def test_card_shows_the_fixed_laps_and_the_stop(self):
+        day, u = self.card(detail="Essen und Pausen üben")
+        self.assertEqual([x["name"] for x in day["units"]], ["Wettkampf: Probe-Backyard"])
+        self.assertEqual(day["focus"], "WETTKAMPFTAG")
+        self.assertEqual((u["type"], u["tag"], u.get("keySession")), ("lauf", "pflicht", True))
+        self.assertEqual((u["plannedKm"], u["plannedDurationMin"]), (53.6, 480))                    # 8 Runden zu 6,7 km, jede volle Stunde eine
+        for text in ("Start 13:00 Uhr", "Plan: 8 Runden à 6,7 km (53,6 km), dann Stopp", "Essen und Pausen üben", "direkt nach jeder Runde essen"):
+            self.assertIn(text, u["detail"])
+        self.assertIn("Rundenzahl steht vorher fest", u["why"])
+        self.assertEqual(u["matchHint"], {"activityTypes": ["running"], "minDistanceKm": 32})
+
+    def test_numbers_are_read_tolerantly(self):
+        self.assertEqual(self.card()[1], self.card(laps="8", lapKm="6.7")[1])
+        for bad in (0, -3, None, "viele", True, float("nan")):
+            u = self.card(laps=bad)[1]
+            self.assertNotIn("Runde", u["detail"].split("bewusst")[0], bad)                         # keine erfundene Rundenzahl
+            self.assertNotIn("why", u, bad)
+            self.assertNotIn("plannedKm", u, bad)
+        u = self.card(laps=None, km=42.2, durationMin=300, why="Eigener Grund.")[1]
+        self.assertEqual((u["plannedKm"], u["plannedDurationMin"], u["why"]), (42.2, 300, "Eigener Grund."))
+        u = self.card(laps=1, lapKm=None)[1]
+        self.assertIn("Plan: 1 Runde, dann Stopp", u["detail"])
+        self.assertEqual(u["plannedDurationMin"], 60)
+        for start in ("mittags", "25:99", "13", 13):
+            self.assertNotIn("Start", self.card(start=start)[1]["detail"].split("Plan:")[0], start)  # unlesbare Uhrzeit wird weggelassen
+        self.assertIn("Start 07:05 Uhr", self.card(start="7:5")[1]["detail"])
+        self.assertEqual(self.card()[1], self.card(lapKm="6,7")[1])                                 # Komma wie im Deutschen
+        self.assertEqual(self.card()[1], self.card(laps=8.9)[1])                                    # Runden zählen ganz, nie mehr als angegeben
+        u = self.card(laps=9, lapKm=7)[1]
+        self.assertIn("Plan: 9 Runden à 7 km (63 km), dann Stopp", u["detail"])
+        self.assertEqual((u["plannedKm"], u["plannedDurationMin"]), (63.0, 540))
+        self.assertEqual(self.card(laps=9)[1]["plannedKm"], 60.3)
+        self.assertEqual(self.card(durationMin=500)[1]["plannedDurationMin"], 500)
+        for crazy in (float("inf"), 1e308, 10 ** 400, 50000):                                        # Tippfehler: zählt nicht, kein Absturz
+            u = self.card(laps=crazy)[1]
+            self.assertEqual((u["detail"], u["plannedDurationMin"]), ("Start 13:00 Uhr", 0), crazy)
+            u = self.card(lapKm=crazy, km=crazy, durationMin=crazy)[1]
+            self.assertIn("Plan: 8 Runden, dann Stopp", u["detail"], crazy)
+            self.assertEqual((u.get("plannedKm"), u["plannedDurationMin"]), (None, 480), crazy)
+        u = self.card(laps=None, km=10)[1]
+        self.assertEqual((u["detail"], u["plannedKm"]), ("Start 13:00 Uhr", 10.0))                  # ohne Runden keine Runden-Tipps
+        for name in ("   ", None):
+            week = self.weeks([self.entry(name=name)])[pl.iso(self.MON)]
+            self.assertEqual(week["days"]["Freitag"]["units"][0]["name"], "Wettkampf")
+            self.assertEqual(week["meta"]["label"], "Wettkampfwoche · Wettkampf")
+
+    def test_day_after_is_a_rest_day_with_recovery_only(self):
+        day = self.weeks([self.entry()])[pl.iso(self.MON)]["days"]["Samstag"]
+        self.assertEqual([u["name"] for u in day["units"]], ["Regeneration nach dem Lauf"])
+        self.assertEqual(day["focus"], "Ruhetag")
+
+    def test_nothing_hard_and_no_leg_day_around_the_race(self):
+        rnd = random.Random(11)
+        first = self.MON - timedelta(days=7)
+        seen, at = set(), {"hard": set(), "legs": set(), "run": set()}
+        for k in range(7):                                         # Wettkampf an jedem Wochentag, ohne und mit Dienstplan
+            race = self.MON + timedelta(days=k)
+            for shifts in ({}, {**random_shifts(rnd, first), **random_shifts(rnd, self.MON), **random_shifts(rnd, self.MON + timedelta(days=7))}):
+                weeks = self.weeks([self.entry(race)], weeks=4, start=first, shifts=shifts)
+                for m in weeks:
+                    for i, wd in enumerate(WD):
+                        d, units = date.fromisoformat(m) + timedelta(days=i), weeks[m]["days"][wd]["units"]
+                        gap, found = (d - race).days, [u["name"] for u in units]
+                        ctx = (pl.iso(race), pl.iso(d), found, bool(shifts))
+                        seen |= set(found)
+                        at["hard"] |= {gap} if set(found) & set(self.HARD_NAMES) or [n for n in found if n.startswith("Plyometrie")] else set()
+                        at["legs"] |= {gap} if set(found) & set(self.LEGS) else set()
+                        at["run"] |= {gap} if [u for u in units if u["type"] == "lauf"] else set()
+                        if gap == 0:
+                            self.assertEqual(found, ["Wettkampf: Probe-Backyard"], ctx)
+                        if gap == 1:
+                            self.assertEqual(found, ["Regeneration nach dem Lauf"], ctx)
+                        if gap in (-2, -1) or 1 <= gap <= 9:
+                            self.assertFalse(set(found) & set(self.LEGS), ctx)
+                        if 1 <= gap <= 4:
+                            self.assertFalse([u["name"] for u in units if u["type"] == "lauf"], ctx)
+                        if -3 <= gap <= 9 or pl.monday_of(race) <= d <= race:
+                            self.assertFalse(set(found) & set(self.HARD_NAMES), ctx)
+                            self.assertFalse([n for n in found if n.startswith("Plyometrie")], ctx)
+                        if pl.monday_of(d) == pl.monday_of(race):
+                            self.assertNotIn("Schweres Beintraining", found, ctx)                   # Wettkampfwoche: kein schwerer Beintag
+                eve = race - timedelta(days=1)                     # Vortag ohne Lauf: dort steht kein Auslaufen, trotzdem kein Beintag
+                blocked = self.weeks([self.entry(race)], weeks=2, start=first, shifts=shifts, settings={"noRunDays": [pl.iso(eve)]})
+                names = {u["name"] for u in blocked[pl.iso(pl.monday_of(eve))]["days"][WD[eve.weekday()]]["units"]}
+                self.assertFalse(names & set(self.LEGS), (pl.iso(race), names))
+        self.assertTrue({"Langer Lauf", "Schweres Beintraining", "Bein-Ausdauer-Tag"} <= seen, seen)     # davor und danach wird normal trainiert
+        self.assertTrue({-4, 10} <= at["hard"] and {-3, 10} <= at["legs"] and 5 in at["run"], at)        # und zwar direkt an den Rändern der Fenster
+
+    def test_race_week_is_named_and_counts_the_race(self):
+        weeks = self.weeks([self.entry()], weeks=3)
+        race_week = weeks[pl.iso(self.MON)]
+        self.assertEqual(race_week["meta"]["label"], "Wettkampfwoche · Probe-Backyard")
+        self.assertFalse(day_of(race_week, "Langer Lauf"))                                          # der Wettkampf ist der lange Lauf der Woche
+        km = sum(u.get("plannedKm") or 0 for _, u in all_units(race_week) if u["type"] == "lauf")
+        self.assertGreaterEqual(km, 53.6)
+        self.assertAlmostEqual(race_week["meta"]["targets"]["runVolumeKm"], km, places=1)
+        easy = [u["plannedKm"] for _, u in all_units(race_week) if u["name"] == "Zone-2-Lauf"]
+        usual = [u["plannedKm"] for _, u in all_units(self.weeks(None)[pl.iso(self.MON)]) if u["name"] == "Zone-2-Lauf"]
+        self.assertTrue(easy and len(easy) <= 2 and max(easy) < min(usual), (easy, usual))          # davor nur wenige kurze Läufe (plus Auslaufen)
+        self.assertEqual((easy, race_week["meta"]["runKm"]["z2"]), ([4.0, 4.0], 5.5))
+        self.assertEqual(self.weeks([self.entry()]), self.weeks([self.entry()], settings={"restDays": [pl.iso(self.RACE)]}))     # der Wettkampftag ist für den Planer frei
+        for k in (0, 6):                                           # Montag und Sonntag gehören zur Woche
+            week = self.weeks([self.entry(self.MON + timedelta(days=k))])[pl.iso(self.MON)]
+            self.assertEqual(week["meta"]["label"], "Wettkampfwoche · Probe-Backyard", k)
+            self.assertLess(week["meta"]["runKm"]["z2"], self.weeks(None)[pl.iso(self.MON)]["meta"]["runKm"]["z2"], k)
+        self.assertNotIn("lockerer Lauf", race_week["note"])                                        # und kein vierter Lauf, der dann "nicht mehr reinpasst"
+        own = self.weeks([self.entry()], runOverrides={pl.iso(self.MON): {"runDays": 4, "z2Km": 9}})[pl.iso(self.MON)]
+        self.assertGreater(max(u["plannedKm"] for _, u in all_units(own) if u["name"] == "Zone-2-Lauf"), max(easy))     # ein eigener Wochenplan gilt weiter
+        def bikes(m):
+            return [u["detail"] for _, u in all_units(weeks[pl.iso(m)]) if u["name"].startswith("Rad Zone")]
+        after, later = bikes(self.MON + timedelta(days=7)), bikes(self.MON + timedelta(days=14))
+        self.assertTrue(after and later)
+        for detail in after:
+            self.assertNotRegex(detail, r"(?<!nicht )nüchtern", detail)                             # Woche danach: erst essen, dann fahren
+        self.assertTrue(any(re.search(r"(?<!nicht )nüchtern", x) for x in later), later)
+
+    def test_day_before_is_an_easy_jog_only_where_running_is_allowed(self):
+        thu = pl.iso(self.RACE - timedelta(days=1))
+        def thursday(**settings):
+            return self.weeks([self.entry()], settings=settings)[pl.iso(self.MON)]["days"]["Donnerstag"]
+        self.assertEqual([u["name"] for u in thursday()["units"]], ["Lockeres Auslaufen"])
+        rest = thursday(restDays=[thu])
+        self.assertTrue(rest["focus"].startswith("Ruhetag"), rest["focus"])                         # gewünschter Ruhetag bleibt Ruhetag
+        self.assertFalse([u["name"] for u in rest["units"] if u["type"] == "lauf"])
+        no_run = thursday(noRunDays=[thu])
+        self.assertFalse([u["name"] for u in no_run["units"] if u["type"] == "lauf"])
+        self.assertFalse({u["name"] for u in no_run["units"]} & set(self.LEGS + self.HARD_NAMES))
+
+    def test_a_sick_day_wins_over_the_race_card(self):
+        sick = {"from": pl.iso(self.RACE - timedelta(days=1)), "to": pl.iso(self.RACE + timedelta(days=1))}
+        week = self.weeks([self.entry()], sick=sick)[pl.iso(self.MON)]
+        for wd in ("Donnerstag", "Freitag", "Samstag"):
+            self.assertTrue(week["days"][wd]["focus"].startswith("Krank"), week["days"][wd]["focus"])
+            self.assertEqual(week["days"][wd]["units"], [])
+
+    def test_broken_and_double_entries_are_ignored(self):
+        base = self.weeks(None, weeks=2)
+        for bad in ([], [{"date": "kaputt", "laps": 8}], ["text", None, 7, {"name": "ohne Datum"}, {"date": None}], {"date": pl.iso(self.RACE)}, pl.iso(self.RACE), 7,
+                    [{"date": "9999-12-31", "laps": 8}, {"date": "0001-01-01", "laps": 8}, {"date": 20270507}]):
+            self.assertEqual(self.weeks(bad, weeks=2), base, bad)
+        b = {"date": pl.iso(self.RACE), "name": "Zwischenziel-Lauf", "km": 30, "durationMin": 240, "lapKm": 6, "start": "10:00"}
+        with_b = self.weeks(None, weeks=2, settings={"bRace": b})
+        self.assertEqual(self.weeks([self.entry()], weeks=2, settings={"bRace": b}), with_b)        # derselbe Tag: das Zwischenziel gilt
+        card = with_b[pl.iso(self.MON)]["days"]["Freitag"]["units"][0]
+        self.assertEqual(card["name"], "Wettkampf: Zwischenziel-Lauf")
+        self.assertIn("direkt nach jeder Runde essen", card["detail"])
+        for k in (-1, 1):                                          # direkt daneben: auch dann gilt nur das Zwischenziel
+            near = [self.entry(self.RACE + timedelta(days=k))]
+            self.assertEqual(self.weeks(near, weeks=2, settings={"bRace": b}), with_b, k)
+        for goal in ({"raceDate": pl.iso(self.RACE)}, {"raceDate": pl.iso(self.RACE) + "T10:00:00"}, {"raceDate": pl.iso(self.RACE + timedelta(days=1))}):
+            self.assertEqual(self.weeks([self.entry()], weeks=2, settings=goal), self.weeks(None, weeks=2, settings=goal), goal)
+
+    def test_race_day_is_not_called_a_rest_day_in_the_agenda(self):
+        raw = {"settings": dict(self.HYB, restDays=[pl.iso(self.RACE)], extraRaces=[self.entry()]),
+               "events": [{"date": pl.iso(self.RACE), "title": "Probe-Backyard", "kind": "termin", "start": "13:00", "end": "21:00"}]}
+        agenda = {a["date"]: [(i["kind"], i["title"]) for i in a["items"]] for a in pl.build_agenda_all(raw)}
+        self.assertEqual(agenda[pl.iso(self.RACE)], [("termin", "Probe-Backyard")])
+        self.assertIn(("frei", "Ruhetag"), agenda[pl.iso(self.RACE + timedelta(days=1))])
+        focus = plan(raw, start=self.MON)[pl.iso(self.MON)]["days"]["Freitag"]["focus"]
+        self.assertTrue(focus.startswith("Termin 13:00–21:00") and focus.endswith("WETTKAMPFTAG"), focus)
+
+    def test_at_most_seven_training_days_lead_into_the_race(self):
+        first = self.MON - timedelta(days=14)
+        shifts = {pl.iso(self.MON - timedelta(days=7)): [{"start": "15:00", "end": "21:00"}]}      # freier Tag der Vorwoche: Montag (Spätschicht)
+        for k in range(7):
+            race = self.MON + timedelta(days=k)
+            weeks = self.weeks([self.entry(race)], weeks=3, start=first, shifts=shifts)
+            focus = [weeks[m]["days"][wd]["focus"] for m in sorted(weeks) for wd in WD]
+            at = (race - first).days
+            run_up = next(n for n in range(at + 1) if n == at or "Ruhetag" in focus[at - n - 1])
+            self.assertLessEqual(run_up, 7, (pl.iso(race), focus[at - run_up:at]))
+        self.assertEqual(self.weeks(None, weeks=3, start=first, shifts=shifts), self.weeks([], weeks=3, start=first, shifts=shifts))
+
+    def test_rides_after_the_race_are_not_fasted(self):
+        week = self.weeks([self.entry(self.MON)])[pl.iso(self.MON)]                                 # Wettkampf am Montag
+        rides = [u["detail"] for wd in WD[2:] for u in week["days"][wd]["units"] if u["name"] == "Rad Zone 2"]
+        self.assertTrue(rides)
+        for detail in rides:
+            self.assertIn("nicht nüchtern (erst vom Wettkampf erholen)", detail)
+            self.assertNotRegex(detail, r"(?<!nicht )nüchtern", detail)
+
+    def test_a_wished_leg_day_does_not_apply_in_the_race_week(self):
+        wish = {"legsForce": [pl.iso(self.MON)]}
+        self.assertIn("Schweres Beintraining", [u["name"] for u in self.weeks(None, settings=wish)[pl.iso(self.MON)]["days"]["Montag"]["units"]])
+        self.assertNotIn("Schweres Beintraining", [u["name"] for _, u in all_units(self.weeks([self.entry()], settings=wish)[pl.iso(self.MON)])])
+
+    def test_after_illness_or_with_complaints_the_card_warns(self):
+        long_ill = {"from": pl.iso(self.RACE - timedelta(days=12)), "to": pl.iso(self.RACE - timedelta(days=2))}
+        week = self.weeks([self.entry()], sick=long_ill)[pl.iso(self.MON)]
+        thu, fri = week["days"]["Donnerstag"], week["days"]["Freitag"]
+        self.assertNotIn("Lockeres Auslaufen", [u["name"] for u in thu["units"]])                   # erster Tag nach der Krankheit: der Stufenplan gilt
+        self.assertEqual([u["name"] for u in fri["units"]], ["Wettkampf: Probe-Backyard"])
+        self.assertTrue(fri["units"][0]["detail"].startswith("Achtung: Du warst gerade krank. Nur starten, wenn du ganz gesund und schmerzfrei bist – sonst absagen · Start 13:00 Uhr"))
+        self.assertEqual(fri["focus"], "WETTKAMPFTAG – nur starten, wenn du gesund und schmerzfrei bist")
+        knee = {"area": "knie", "from": pl.iso(self.RACE - timedelta(days=1)), "to": pl.iso(self.RACE + timedelta(days=1))}
+        fri = self.weeks([self.entry()], injury=knee)[pl.iso(self.MON)]["days"]["Freitag"]
+        self.assertEqual([u["name"] for u in fri["units"]], ["Wettkampf: Probe-Backyard"])
+        self.assertTrue(fri["units"][0]["detail"].startswith("Achtung: Du hast Beschwerden gemeldet. Nur starten"))
+        self.assertTrue(fri["focus"].endswith("WETTKAMPFTAG – nur starten, wenn du gesund und schmerzfrei bist"), fri["focus"])
+        day, u = self.card()
+        self.assertNotIn("Achtung", u["detail"])
+        self.assertEqual(day["focus"], "WETTKAMPFTAG")
