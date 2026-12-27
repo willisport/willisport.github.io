@@ -1,0 +1,26 @@
+name: TimeTree-Termin
+
+on:
+  push:
+    branches: ["claude/project-thread-1j2863"]
+    paths: ["data/timetree-termin.enc.json"]
+
+permissions:
+  contents: read
+
+jobs:
+  termin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet --disable-pip-version-check requests cryptography
+      - name: Termin eintragen und nachlesen
+        working-directory: sync
+        env:
+          TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
+          TIMETREE_PASSWORD: ${{ secrets.TIMETREE_PASSWORD }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+        run: python timetree_termin.py
