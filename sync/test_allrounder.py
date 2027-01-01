@@ -1788,7 +1788,7 @@ class ReturnAfterLongIllness(unittest.TestCase):
                 "2027-01-25": {"runDays": 3, "longKm": 7, "z2Km": 5, "easyMin": 4}}
 
         def runs(extra):
-            raw = {"settings": dict(self.SETTINGS, **extra), "runOverrides": rows, "sick": {"from": "2026-12-10", "to": pl.iso(last_sick)}}
+            raw = {"settings": dict(self.SETTINGS, returnWeeks={m: 1 for m in rows}, **extra), "runOverrides": rows, "sick": {"from": "2026-12-10", "to": pl.iso(last_sick)}}
             weeks = pl.generate_plan(raw, start, date(2027, 1, 25), last_sick)
             return {(m, wd, u["name"]): u["plannedKm"] for m in sorted(weeks) for wd in WD
                     for u in weeks[m]["days"][wd]["units"] if u["name"] in ("Zone-2-Lauf", "Langer Lauf")}
