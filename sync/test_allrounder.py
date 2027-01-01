@@ -1779,6 +1779,27 @@ class ReturnAfterLongIllness(unittest.TestCase):
     def test_stages_move_with_the_day_he_reports_healthy(self):
         self.check(date(2026, 12, 31))
 
+    def test_agreed_run_lengths_go_above_the_caps_only_where_agreed(self):
+        """Ohne Absprache gelten die Deckel (Tag 8-14: 4 km, Woche mit Tag 15-21: 5 km, mit Tag 22-28: 6 km), mit Absprache genau die genannten Laengen."""
+        last_sick = date(2026, 12, 27)
+        start = date(2026, 12, 28)
+        rows = {"2026-12-28": {"runDays": 3, "z2Km": 3, "easyMin": 3}, "2027-01-04": {"runDays": 3, "z2Km": 4, "easyMin": 4},
+                "2027-01-11": {"runDays": 4, "longKm": 5, "z2Km": 4, "easyMin": 3}, "2027-01-18": {"runDays": 4, "longKm": 6, "z2Km": 5, "easyMin": 4},
+                "2027-01-25": {"runDays": 3, "longKm": 7, "z2Km": 5, "easyMin": 4}}
+
+        def runs(extra):
+            raw = {"settings": dict(self.SETTINGS, **extra), "runOverrides": rows, "sick": {"from": "2026-12-10", "to": pl.iso(last_sick)}}
+            weeks = pl.generate_plan(raw, start, date(2027, 1, 25), last_sick)
+            return {(m, wd, u["name"]): u["plannedKm"] for m in sorted(weeks) for wd in WD
+                    for u in weeks[m]["days"][wd]["units"] if u["name"] in ("Zone-2-Lauf", "Langer Lauf")}
+        base = runs({})
+        easy = next(k for k in base if k[0] == "2027-01-04")
+        long1, long2 = (next(k for k in base if k[0] == m and k[2] == "Langer Lauf") for m in ("2027-01-11", "2027-01-18"))
+        self.assertEqual((base[easy], base[long1], base[long2]), (4, 5, 6))
+        day = pl.iso(date.fromisoformat(easy[0]) + timedelta(days=WD.index(easy[1])))
+        agreed = runs({"runKmDay": {day: 5}, "longKmWeek": {"2027-01-11": 6, "2027-01-18": 7}})
+        self.assertEqual(agreed, {**base, easy: 5, long1: 6, long2: 7})             # sonst aendert sich kein Lauf
+
     def test_first_leg_sessions_are_light(self):
         for n, d, _day, u in self.days(date(2026, 12, 28)):
             for name in ("Schweres Beintraining", "Bein-Ausdauer-Tag"):

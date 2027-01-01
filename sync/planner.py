@@ -82,6 +82,7 @@ DEFAULT_SETTINGS = {
     "noHardDays": [],           # Tage ohne harte Einheiten (langer Lauf, VO2max, Schwelle, schwere Beine)
     "vo2Track": {},             # Datum -> Anzahl 400-m-Wiederholungen auf der Bahn statt Zeit-Intervalle (Tag der VO2max-Einheit)
     "legsForce": [],            # Tage, an denen schwere Beine ausdruecklich stattfinden sollen (auch in Wochen mit noLegsWeeks)
+    "longKmWeek": {},           # abgesprochene Laenge des langen Laufs in einer Woche (Montag -> km), z. B. {"2026-11-02": 6}; gilt auch im Wiedereinstieg
     "runForceDays": [],         # Tage, an denen ausdruecklich gelaufen werden soll (Laenge automatisch; mit Laenge siehe runKmDay)
     "noGymDays": [],            # Tage ohne Studio-Kraft (Push/Pull/Beine)
     "bikeHrCap": {},            # {"2026-12-07": 130}: Rad an diesem Tag nur nach Puls (max. bpm), z. B. nach Zahn-OP
