@@ -1556,6 +1556,8 @@ class AllrounderPlanner(pl.Planner):
             calf_reps = 15 if mini_week < 4 else 20
             if st.get("backIncline"):
                 incline = int(st["backIncline"])                          # feste Steigung statt Steigerung
+            if st.get("wallSitSec"):
+                wall_s = str(int(st["wallSitSec"]))                       # feste Dauer statt Steigerung
             if st.get("backSpeed"):
                 back_speed = str(st["backSpeed"])
 

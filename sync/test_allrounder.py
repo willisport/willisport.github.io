@@ -1781,24 +1781,35 @@ class ReturnAfterLongIllness(unittest.TestCase):
 
     def test_agreed_run_lengths_go_above_the_caps_only_where_agreed(self):
         """Ohne Absprache gelten die Deckel (Tag 8-14: 4 km, Woche mit Tag 15-21: 5 km, mit Tag 22-28: 6 km), mit Absprache genau die genannten Laengen."""
-        last_sick = date(2026, 12, 27)
-        start = date(2026, 12, 28)
-        rows = {"2026-12-28": {"runDays": 3, "z2Km": 3, "easyMin": 3}, "2027-01-04": {"runDays": 3, "z2Km": 4, "easyMin": 4},
-                "2027-01-11": {"runDays": 4, "longKm": 5, "z2Km": 4, "easyMin": 3}, "2027-01-18": {"runDays": 4, "longKm": 6, "z2Km": 5, "easyMin": 4},
-                "2027-01-25": {"runDays": 3, "longKm": 7, "z2Km": 5, "easyMin": 4}}
+        last_sick = date(2027, 1, 31)
+        start = date(2027, 2, 1)
+        rows = {"2027-02-01": {"runDays": 3, "z2Km": 3, "easyMin": 3}, "2027-02-08": {"runDays": 3, "z2Km": 4, "easyMin": 4},
+                "2027-02-15": {"runDays": 4, "longKm": 5, "z2Km": 4, "easyMin": 3}, "2027-02-22": {"runDays": 4, "longKm": 6, "z2Km": 5, "easyMin": 4},
+                "2027-03-01": {"runDays": 3, "longKm": 7, "z2Km": 5, "easyMin": 4}}
 
         def runs(extra):
-            raw = {"settings": dict(self.SETTINGS, returnWeeks={m: 1 for m in rows}, **extra), "runOverrides": rows, "sick": {"from": "2026-12-10", "to": pl.iso(last_sick)}}
-            weeks = pl.generate_plan(raw, start, date(2027, 1, 25), last_sick)
+            raw = {"settings": dict(self.SETTINGS, returnWeeks={m: 1 for m in rows}, **extra), "runOverrides": rows, "sick": {"from": "2027-01-14", "to": pl.iso(last_sick)}}
+            weeks = pl.generate_plan(raw, start, date(2027, 3, 1), last_sick)
             return {(m, wd, u["name"]): u["plannedKm"] for m in sorted(weeks) for wd in WD
                     for u in weeks[m]["days"][wd]["units"] if u["name"] in ("Zone-2-Lauf", "Langer Lauf")}
         base = runs({})
-        easy = next(k for k in base if k[0] == "2027-01-04")
-        long1, long2 = (next(k for k in base if k[0] == m and k[2] == "Langer Lauf") for m in ("2027-01-11", "2027-01-18"))
+        easy = next(k for k in base if k[0] == "2027-02-08")
+        long1, long2 = (next(k for k in base if k[0] == m and k[2] == "Langer Lauf") for m in ("2027-02-15", "2027-02-22"))
         self.assertEqual((base[easy], base[long1], base[long2]), (4, 5, 6))
         day = pl.iso(date.fromisoformat(easy[0]) + timedelta(days=WD.index(easy[1])))
-        agreed = runs({"runKmDay": {day: 5}, "longKmWeek": {"2027-01-11": 6, "2027-01-18": 7}})
+        agreed = runs({"runKmDay": {day: 5}, "longKmWeek": {"2027-02-15": 6, "2027-02-22": 7}})
         self.assertEqual(agreed, {**base, easy: 5, long1: 6, long2: 7})             # sonst aendert sich kein Lauf
+
+    def test_fixed_wall_sit_time_replaces_the_progression(self):
+        start = date(2027, 2, 1)
+
+        def holds(extra):
+            weeks = pl.generate_plan({"settings": dict(self.SETTINGS, miniStart="2026-10-26", **extra)}, start, date(2027, 3, 1), start)
+            return [e["reps"] for m in weeks for wd in WD for u in weeks[m]["days"][wd]["units"]
+                    for e in u.get("exercises") or [] if e["name"].startswith("Wandsitzen")]
+        base, fixed = holds({}), holds({"wallSitSec": 60})
+        self.assertEqual(set(base), {"75 s"})
+        self.assertEqual(fixed, ["60 s"] * len(base))
 
     def test_first_leg_sessions_are_light(self):
         for n, d, _day, u in self.days(date(2026, 12, 28)):

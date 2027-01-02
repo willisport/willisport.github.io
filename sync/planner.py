@@ -97,6 +97,7 @@ DEFAULT_SETTINGS = {
     "ropeFrom": None,           # ab diesem Tag: Seilspringen als Aufwaermen vor der ersten Einheit (Lauf > Studio > Rad), stufenweise 3x40 bis 3x100
     "equipWorkDays": False,     # Geraete (Ergo, Stairmaster, Laufband rueckwaerts) nur an Arbeitstagen (Studio = Arbeitsplatz) bzw. EMOM-Tagen
     "backIncline": None,        # feste Steigung beim Rückwärtsgehen in % (sonst steigend 6 -> 12)
+    "wallSitSec": None,         # feste Dauer beim Wandsitzen in Sekunden (sonst steigend 45 -> 60 -> 75)
     "backSpeed": None,          # feste Geschwindigkeit beim Rückwärtsgehen in km/h als Text, z. B. "4"
     "noLegsWeeks": [],          # Montage von Wochen ohne schweres Beintraining (z. B. weil Kurse die Beine schon belasten), z. B. ["2026-11-02"]
     "restDays": [],             # ausdruecklich gewuenschte Ruhetage, z. B. ["2026-10-31"]: an dem Tag ist nichts geplant, der Rest der Woche wird neu verteilt
