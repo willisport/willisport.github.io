@@ -359,6 +359,11 @@ class AllrounderPlanner(pl.Planner):
             long_km = min(long_km, ret_cap_)
         elif long_km and ret_fac_ is not None:
             long_km = min(long_km, max(ret_floor_long, whole(long_km * ret_fac_)))
+        try:
+            if long_km:                                              # ausdruecklich abgesprochene Laenge gilt auch im Wiedereinstieg (wie runKmDay bei den lockeren Laeufen)
+                long_km = float((st.get("longKmWeek") or {}).get(pl.iso(monday)) or long_km)
+        except Exception:
+            pass
         long_dur = run_minutes(long_km) + 10
         reps = params["intervalReps"]
         thr = params["thresholdMin"]
@@ -1551,6 +1556,8 @@ class AllrounderPlanner(pl.Planner):
             calf_reps = 15 if mini_week < 4 else 20
             if st.get("backIncline"):
                 incline = int(st["backIncline"])                          # feste Steigung statt Steigerung
+            if st.get("wallSitSec"):
+                wall_s = str(int(st["wallSitSec"]))                       # feste Dauer statt Steigerung
             if st.get("backSpeed"):
                 back_speed = str(st["backSpeed"])
 
